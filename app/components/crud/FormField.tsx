@@ -35,6 +35,9 @@ export interface FormFieldConfig {
     quickValues?: { label: string; value: number }[]; // 'integer'/'decimal': small buttons beside the input that set these values
     placeholder?: string;
     options?: { label: string; value: unknown }[]; // 'select'
+    filter?: boolean; // 'select': adds a search box to the list
+    optionsFor?: (values: Record<string, any>) => { label: string; value: unknown }[]; // 'select': options that depend on other fields (overrides options)
+    resetWhenChanged?: string[]; // cleared (set to null) when any of these fields changes, e.g. a subcategory when its category changes
     category?: string; // 'dropdownDetail' (required there)
     half?: boolean; // half width from md breakpoint up
     disabled?: boolean; // shown but not editable; its value is still submitted
@@ -49,10 +52,13 @@ interface Props {
     config: FormFieldConfig;
     control: Control<any>;
     errors: FieldErrors;
+    // Current form values, for fields whose options depend on other fields.
+    values?: Record<string, any>;
 }
 
-const FormField = ({ config, control, errors }: Props) => {
-    const { name, label, type, required, maxLength, min, max, maxDate, rows, suffix, quickValues, placeholder, options, category, half, disabled, render } = config;
+const FormField = ({ config, control, errors, values }: Props) => {
+    const { name, label, type, required, maxLength, min, max, maxDate, rows, suffix, quickValues, placeholder, filter, category, half, disabled, render } = config;
+    const options = config.optionsFor ? config.optionsFor(values ?? {}) : config.options;
     const error = errors[name]?.message;
     const invalid = !!error;
 
@@ -135,6 +141,7 @@ const FormField = ({ config, control, errors }: Props) => {
                                     optionValue="value"
                                     onChange={(e) => field.onChange(e.value ?? null)}
                                     placeholder={placeholder}
+                                    filter={filter}
                                     showClear={!required}
                                     disabled={disabled}
                                     className={classNames({ 'p-invalid': invalid })}

@@ -14,10 +14,12 @@ const monthParts = (month: string) => {
 const periods = (count: number) => `${count} statement period${count === 1 ? '' : 's'}`;
 
 export const BalanceTrendChart = ({ overview }: { overview: CreditCardOverview }) => {
+    // Total debt, so an installment conversion (SOA down, installment balance up) does not show as a drop.
+    const split = (point: CreditCardOverview['balanceTrend'][number]) => (point.installmentBalance > 0 ? ` · card ${formatPeso(point.balance)} + installments ${formatPeso(point.installmentBalance)}` : '');
     const points: LineChartPoint[] = overview.balanceTrend.map((point) =>
         point.isCurrent
-            ? { key: 'now', label: 'Now', subLabel: formatDate(point.date).replace(/, \d{4}$/, ''), value: point.balance, tooltipTitle: `Today (${formatDate(point.date)})`, tooltipDetail: 'Latest SOA balance minus payments made since' }
-            : { key: point.month, ...monthParts(point.month), value: point.balance, tooltipTitle: `End of ${formatMonth(point.month)}`, tooltipDetail: 'Latest statement balance at month end' }
+            ? { key: 'now', label: 'Now', subLabel: formatDate(point.date).replace(/, \d{4}$/, ''), value: point.totalDebt, tooltipTitle: `Today (${formatDate(point.date)})`, tooltipDetail: `Latest SOA balance minus payments made since${split(point)}` }
+            : { key: point.month, ...monthParts(point.month), value: point.totalDebt, tooltipTitle: `End of ${formatMonth(point.month)}`, tooltipDetail: `Latest statement balance at month end${split(point)}` }
     );
     const first = points[0]?.value ?? null;
     const last = points[points.length - 1]?.value ?? null;
@@ -25,11 +27,11 @@ export const BalanceTrendChart = ({ overview }: { overview: CreditCardOverview }
 
     return (
         <LineChart
-            title="Outstanding balance trend"
-            subtitle={change === null ? 'Statement balances over time' : `${change <= 0 ? 'Down' : 'Up'} ${formatPeso(Math.abs(change))} over the period shown`}
+            title="Total debt trend"
+            subtitle={change === null ? 'Statement balances plus unbilled installments over time' : `${change <= 0 ? 'Down' : 'Up'} ${formatPeso(Math.abs(change))} over the period shown`}
             points={points}
             unit="₱"
-            valueLabel="Outstanding balance"
+            valueLabel="Total debt"
             format={formatPeso}
             formatTick={formatCompactPeso}
             emptyMessage="No balances to show yet."
@@ -83,10 +85,10 @@ export const PaymentVsActivityChart = ({ overview }: { overview: CreditCardOverv
 
 export const NetMovementChart = ({ overview }: { overview: CreditCardOverview }) => (
     <BarChart
-        title="Net debt movement"
-        subtitle="Closing minus opening balance per period; below zero means the debt went down"
-        series={[{ key: 'movement', label: 'Net debt movement', className: 'bar-fill-neutral', signClassName: { positive: 'bar-fill-up', negative: 'bar-fill-down' } }]}
-        points={periodPoints(overview, (t) => [t.netDebtMovement])}
+        title="Actual debt movement"
+        subtitle="Change in total debt per period, installment conversions excluded; below zero means the debt went down"
+        series={[{ key: 'movement', label: 'Actual debt movement', className: 'bar-fill-neutral', signClassName: { positive: 'bar-fill-up', negative: 'bar-fill-down' } }]}
+        points={periodPoints(overview, (t) => [t.adjustedDebtMovement])}
         format={formatSignedPeso}
         formatTick={formatCompactPeso}
         emptyMessage={EMPTY_PERIODS}
@@ -103,7 +105,7 @@ export const DebtReductionProgress = ({ overview }: { overview: CreditCardOvervi
     return (
         <div className="trend-chart">
             <h5 className="m-0">Debt reduction progress</h5>
-            <div className="text-sm text-color-secondary mt-1 mb-3">From each card&apos;s initial balance to what you owe now</div>
+            <div className="text-sm text-color-secondary mt-1 mb-3">From each card&apos;s initial balance to what you owe now, unbilled installments included</div>
 
             <div className={`debt-progress mb-2 ${increased ? 'debt-progress-up' : ''}`}>
                 <div className="flex justify-content-between align-items-end mb-2">
@@ -115,7 +117,7 @@ export const DebtReductionProgress = ({ overview }: { overview: CreditCardOvervi
                 <ProgressBar value={progressValue(increased ? -(summary.debtReductionPercent ?? 0) : summary.debtReductionPercent)} showValue={false} aria-label="Overall debt reduction" />
                 <div className="flex justify-content-between text-xs text-color-secondary mt-1">
                     <span>Initial {formatPeso(summary.initialTotalBalance)}</span>
-                    <span>Now {formatPeso(summary.totalOutstanding)}</span>
+                    <span>Now {formatPeso(summary.totalDebt)}</span>
                 </div>
             </div>
 
@@ -131,8 +133,8 @@ export const DebtReductionProgress = ({ overview }: { overview: CreditCardOvervi
                                 </div>
                                 <ProgressBar value={progressValue(up ? -(card.debtReductionPercent ?? 0) : card.debtReductionPercent)} showValue={false} style={{ height: '0.5rem' }} aria-label={`${card.displayName} debt reduction`} />
                                 <div className="flex justify-content-between text-xs text-color-secondary mt-1">
-                                    <span>{formatPeso(card.initialBalance)}</span>
-                                    <span>{formatPeso(card.currentOutstanding)}</span>
+                                    <span>{formatPeso(card.initialTotalDebt)}</span>
+                                    <span>{formatPeso(card.totalDebt)}</span>
                                 </div>
                             </div>
                         );

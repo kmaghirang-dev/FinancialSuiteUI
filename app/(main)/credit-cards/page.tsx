@@ -81,11 +81,16 @@ const CreditCardsPage = () => {
         },
         {
             field: 'currentOutstanding',
-            header: 'Current outstanding',
+            header: 'Total debt',
             align: 'right',
             body: (row) => (
                 <div>
-                    <div className="font-semibold">{formatPeso(row.currentOutstanding)}</div>
+                    <div className="font-semibold">{formatPeso(row.totalDebt)}</div>
+                    {row.installmentBalance > 0 && (
+                        <div className="text-xs text-color-secondary">
+                            {formatPeso(row.currentOutstanding)} card + {formatPeso(row.installmentBalance)} installments
+                        </div>
+                    )}
                     {row.creditLimit !== null && <div className="text-xs text-color-secondary">{formatPeso(row.availableCredit)} available</div>}
                 </div>
             )

@@ -13,6 +13,11 @@ export interface DropDownDetail extends AuditFields {
     dropDownCategoryId: string;
     code: string;
     displayValue: string;
+    // Loan types only: advance is applied automatically to months that come due.
+    supportsAutoDeduction: boolean;
+    // PaymentMethod only: offered when recording money in / money out.
+    forMoneyIn: boolean;
+    forMoneyOut: boolean;
 }
 
 export interface DropDownCategoryRequest {
@@ -22,12 +27,17 @@ export interface DropDownCategoryRequest {
 export interface DropDownDetailRequest {
     code: string;
     displayValue: string;
+    supportsAutoDeduction?: boolean;
+    forMoneyIn?: boolean;
+    forMoneyOut?: boolean;
 }
 
 // Category values from the API's DropDownCategoryValues.
 export const DROPDOWN_CATEGORIES = {
     mediaType: 'MediaType',
-    mediaStatus: 'MediaStatus'
+    mediaStatus: 'MediaStatus',
+    loanType: 'LoanType',
+    paymentMethod: 'PaymentMethod'
 };
 
 // Active details of an active category, looked up by its Value; unlike the category endpoints this needs no SuperAdmin role.

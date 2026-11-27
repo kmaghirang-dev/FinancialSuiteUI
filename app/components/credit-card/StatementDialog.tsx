@@ -30,10 +30,46 @@ interface FormState {
     periodStartDate: Date | null;
     periodEndDate: Date | null;
     closingBalance: number | null;
+    // Optional SOA breakdown; null = not entered.
+    purchases: number | null;
+    interestCharges: number | null;
+    fees: number | null;
+    refundsAndCredits: number | null;
+    otherAdjustments: number | null;
     notes: string;
 }
 
-const EMPTY: FormState = { creditCardId: '', statementDate: null, periodStartDate: null, periodEndDate: null, closingBalance: null, notes: '' };
+type BreakdownField = 'purchases' | 'interestCharges' | 'fees' | 'refundsAndCredits' | 'otherAdjustments';
+
+const BREAKDOWN_FIELDS: { name: BreakdownField; label: string; hint: string; allowNegative?: boolean }[] = [
+    { name: 'purchases', label: 'New purchases', hint: 'Excluding installment charges' },
+    { name: 'interestCharges', label: 'Interest / finance charges', hint: 'Excluding installment interest' },
+    { name: 'fees', label: 'Fees', hint: 'Late, annual, etc.' },
+    { name: 'refundsAndCredits', label: 'Refunds and credits', hint: 'Entered as a positive amount' },
+    { name: 'otherAdjustments', label: 'Other adjustments', hint: 'Positive increases the debt', allowNegative: true }
+];
+
+const EMPTY: FormState = {
+    creditCardId: '',
+    statementDate: null,
+    periodStartDate: null,
+    periodEndDate: null,
+    closingBalance: null,
+    purchases: null,
+    interestCharges: null,
+    fees: null,
+    refundsAndCredits: null,
+    otherAdjustments: null,
+    notes: ''
+};
+
+const breakdownOf = (form: FormState) => ({
+    purchases: form.purchases,
+    interestCharges: form.interestCharges,
+    fees: form.fees,
+    refundsAndCredits: form.refundsAndCredits,
+    otherAdjustments: form.otherAdjustments
+});
 
 // The next period starts the day after the latest cutoff and ends on the card's cutoff day (or a month later).
 const suggestPeriod = (card: CreditCard) => {
@@ -82,6 +118,11 @@ const StatementDialog = ({ visible, cards, statementId, creditCardId, onHide, on
                         periodStartDate: parseApiDate(s.periodStartDate),
                         periodEndDate: parseApiDate(s.periodEndDate),
                         closingBalance: s.closingBalance,
+                        purchases: s.purchases,
+                        interestCharges: s.interestCharges,
+                        fees: s.fees,
+                        refundsAndCredits: s.refundsAndCredits,
+                        otherAdjustments: s.otherAdjustments,
                         notes: s.notes ?? ''
                     })
                 )
@@ -113,6 +154,11 @@ const StatementDialog = ({ visible, cards, statementId, creditCardId, onHide, on
                     periodStartDate: form.periodStartDate ? toApiDate(form.periodStartDate) : undefined,
                     periodEndDate: toApiDate(form.periodEndDate!),
                     closingBalance: form.closingBalance,
+                    purchases: form.purchases,
+                    interestCharges: form.interestCharges,
+                    fees: form.fees,
+                    refundsAndCredits: form.refundsAndCredits,
+                    otherAdjustments: form.otherAdjustments,
                     creditCardStatementId: statementId ?? undefined
                 })
                 .then((result) => !cancelled && setPreview(result))
@@ -123,7 +169,7 @@ const StatementDialog = ({ visible, cards, statementId, creditCardId, onHide, on
             cancelled = true;
             clearTimeout(timeout);
         };
-    }, [visible, loading, form.creditCardId, form.periodStartDate, form.periodEndDate, form.closingBalance, statementId]);
+    }, [visible, loading, form.creditCardId, form.periodStartDate, form.periodEndDate, form.closingBalance, form.purchases, form.interestCharges, form.fees, form.refundsAndCredits, form.otherAdjustments, statementId]);
 
     const errors = {
         creditCardId: !form.creditCardId ? 'Credit card is required' : null,
@@ -151,6 +197,7 @@ const StatementDialog = ({ visible, cards, statementId, creditCardId, onHide, on
             periodStartDate: toApiDate(form.periodStartDate!),
             periodEndDate: toApiDate(form.periodEndDate!),
             closingBalance: form.closingBalance!,
+            ...breakdownOf(form),
             notes: form.notes || null
         };
         try {
@@ -205,7 +252,7 @@ const StatementDialog = ({ visible, cards, statementId, creditCardId, onHide, on
                             optionValue="value"
                             placeholder="Select a card"
                             disabled={editing}
-                            onChange={(e) => selectCard(e.value, { ...EMPTY, closingBalance: form.closingBalance, notes: form.notes })}
+                            onChange={(e) => selectCard(e.value, { ...EMPTY, closingBalance: form.closingBalance, ...breakdownOf(form), notes: form.notes })}
                             className={errorFor('creditCardId') ? 'p-invalid' : undefined}
                         />
                         {errorFor('creditCardId') && <small className="p-error">{errorFor('creditCardId')}</small>}
@@ -278,6 +325,31 @@ const StatementDialog = ({ visible, cards, statementId, creditCardId, onHide, on
                         <InputNumber inputId="statement-opening" value={preview?.previousBalance ?? null} mode="decimal" minFractionDigits={2} maxFractionDigits={2} disabled placeholder="Filled in from the previous statement" />
                         <small className="text-color-secondary">Always the previous statement&apos;s closing balance (or the card&apos;s initial balance).</small>
                     </div>
+
+                    <div className="col-12">
+                        <div className="font-semibold mb-1">SOA breakdown (optional)</div>
+                        <small className="text-color-secondary block mb-3">
+                            Copy these from the SOA to check them against the balance. Leave blank if you don&apos;t have them. Do not include installment conversions or monthly installment charges: they come from the card&apos;s installment plans.
+                        </small>
+                    </div>
+                    {BREAKDOWN_FIELDS.map((field) => (
+                        <div key={field.name} className="field col-12 md:col-6">
+                            <label htmlFor={`statement-${field.name}`}>{field.label} (₱)</label>
+                            <InputNumber
+                                inputId={`statement-${field.name}`}
+                                value={form[field.name]}
+                                onChange={(e) => set({ [field.name]: e.value ?? null })}
+                                onValueChange={(e) => set({ [field.name]: e.value ?? null })}
+                                mode="decimal"
+                                minFractionDigits={2}
+                                maxFractionDigits={2}
+                                min={field.allowNegative ? undefined : 0}
+                                placeholder="Not entered"
+                            />
+                            <small className="text-color-secondary">{field.hint}</small>
+                        </div>
+                    ))}
+
                     <div className="field col-12">
                         <label htmlFor="statement-notes">Notes</label>
                         <InputTextarea id="statement-notes" value={form.notes} onChange={(e) => set({ notes: e.target.value })} rows={2} autoResize maxLength={1000} />
@@ -293,32 +365,73 @@ const StatementDialog = ({ visible, cards, statementId, creditCardId, onHide, on
                                 <div className="text-color-secondary text-sm">Choose a card and the statement period to see the calculation.</div>
                             ) : (
                                 <>
+                                    <div className="statement-preview-section">Bank SOA</div>
                                     <div className="statement-preview-row">
                                         <span>{previousLabel}</span>
                                         <span>{formatPeso(preview.previousBalance)}</span>
-                                    </div>
-                                    <div className="statement-preview-row">
-                                        <span>
-                                            Payments made since ({preview.paymentCount} payment{preview.paymentCount === 1 ? '' : 's'})
-                                        </span>
-                                        <span className="debt-down">{formatPeso(preview.paymentsSincePrevious)}</span>
                                     </div>
                                     <div className="statement-preview-row">
                                         <span>New statement balance</span>
                                         <span>{formatPeso(preview.newBalance)}</span>
                                     </div>
                                     <div className="statement-preview-row statement-preview-total">
-                                        <span>Estimated net card activity</span>
+                                        <span>SOA difference</span>
+                                        <span>{preview.netDebtMovement === null ? '—' : <span className={movementClass(preview.netDebtMovement)}>{formatSignedPeso(preview.netDebtMovement)}</span>}</span>
+                                    </div>
+
+                                    <div className="statement-preview-section mt-3">Actual debt movement</div>
+                                    {form.purchases !== null && (
+                                        <div className="statement-preview-row">
+                                            <span>New purchases</span>
+                                            <span>{formatPeso(form.purchases)}</span>
+                                        </div>
+                                    )}
+                                    <div className="statement-preview-row">
+                                        <span>{form.purchases !== null ? 'Total charges net of refunds' : 'New charges, net of refunds (estimated)'}</span>
                                         <span>{preview.estimatedNetActivity === null ? '—' : formatPeso(preview.estimatedNetActivity)}</span>
                                     </div>
+                                    <div className="statement-preview-row">
+                                        <span>
+                                            Payments made ({preview.paymentCount} payment{preview.paymentCount === 1 ? '' : 's'})
+                                        </span>
+                                        <span className="debt-down">−{formatPeso(preview.paymentsSincePrevious)}</span>
+                                    </div>
+                                    {preview.installmentInterestBilled + preview.installmentFeesBilled > 0 && (
+                                        <div className="statement-preview-row text-color-secondary">
+                                            <span>incl. installment interest and fees</span>
+                                            <span>{formatPeso(preview.installmentInterestBilled + preview.installmentFeesBilled)}</span>
+                                        </div>
+                                    )}
+                                    {preview.installmentConversions > 0 && (
+                                        <div className="statement-preview-row text-color-secondary">
+                                            <span>Converted to installments (excluded: reclassified, not paid)</span>
+                                            <span>{formatPeso(preview.installmentConversions)}</span>
+                                        </div>
+                                    )}
+                                    {preview.installmentPrincipalBilled > 0 && (
+                                        <div className="statement-preview-row text-color-secondary">
+                                            <span>Installment principal billed (excluded: already owed)</span>
+                                            <span>{formatPeso(preview.installmentPrincipalBilled)}</span>
+                                        </div>
+                                    )}
                                     <div className="statement-preview-row statement-preview-total">
-                                        <span>Net debt movement</span>
+                                        <span>Adjusted debt movement</span>
                                         <span className="flex align-items-center gap-2">
-                                            {preview.netDebtMovement === null ? '—' : <span className={movementClass(preview.netDebtMovement)}>{formatSignedPeso(preview.netDebtMovement)}</span>}
+                                            {preview.adjustedDebtMovement === null ? '—' : <span className={movementClass(preview.adjustedDebtMovement)}>{formatSignedPeso(preview.adjustedDebtMovement)}</span>}
                                             {preview.debtStatus && <DebtStatusTag status={preview.debtStatus} />}
                                         </span>
                                     </div>
-                                    <div className="text-xs text-color-secondary mt-2">New balance − previous balance + payments. It combines purchases, interest, fees, refunds and credits, so it is an estimate, not exact gross purchases.</div>
+                                    <div className="text-xs text-color-secondary mt-2">
+                                        Spending + interest + fees + other adjustments − payments − refunds. Installment conversions and the principal of monthly installment charges only move debt between the SOA and the installment balance, so they are left out.
+                                    </div>
+                                    {preview.reconciliationDifference !== null && preview.reconciliationDifference !== 0 && (
+                                        <Message
+                                            className="mt-2 w-full justify-content-start"
+                                            severity="warn"
+                                            text={`The breakdown is ${formatPeso(Math.abs(preview.reconciliationDifference))} ${preview.reconciliationDifference > 0 ? 'less' : 'more'} than the SOA balance implies. Check the amounts, the payments recorded, or the installment plans.`}
+                                        />
+                                    )}
+                                    {preview.reconciliationDifference === 0 && <Message className="mt-2 w-full justify-content-start" severity="success" text="The breakdown matches the SOA balance." />}
                                     {preview.laterStatementCount > 0 && !preview.problem && <Message className="mt-2 w-full justify-content-start" severity="info" text={`${preview.laterStatementCount} later statement(s) will be recalculated.`} />}
                                     {preview.problem && <Message className="mt-2 w-full justify-content-start" severity="warn" text={preview.problem} />}
                                 </>

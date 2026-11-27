@@ -1,0 +1,254 @@
+'use client';
+import { ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { Button } from 'primereact/button';
+import { Column } from 'primereact/column';
+import { DataTable, DataTableStateEvent } from 'primereact/datatable';
+import { Dropdown } from 'primereact/dropdown';
+import { InputText } from 'primereact/inputtext';
+import { Tag } from 'primereact/tag';
+import { useRouter } from 'next/navigation';
+import ConfirmDialog from '@/app/components/ConfirmDialog';
+import PageHeader from '@/app/components/PageHeader';
+import PieChart from '@/app/components/PieChart';
+import { formatDate, formatPeso, toApiDate } from '@/app/components/credit-card/format';
+import { usePagedData } from '@/app/hooks/usePagedData';
+import { LEDGER_PAGE_SIZES, LedgerOptions, LedgerReport, LedgerTransaction, ScheduledPayment, TYPE_LABEL, TransactionType, categoriesFor, ledgerService, scheduledPaymentService } from '@/app/services/ledger.service';
+import { useToast } from '@/layout/context/toastcontext';
+import BreakdownTable from './BreakdownTable';
+import TransactionDialog from './TransactionDialog';
+import { categoryLabel, monthName, percentChange } from './ledgerFormat';
+
+const CURRENT_YEAR = new Date().getFullYear();
+const YEARS = Array.from({ length: 8 }, (_, i) => CURRENT_YEAR + 1 - i).map((y) => ({ label: String(y), value: y }));
+const MONTHS = [{ label: 'All months', value: 0 }, ...Array.from({ length: 12 }, (_, i) => ({ label: monthName(i + 1, 'long'), value: i + 1 }))];
+
+const range = (year: number, month: number) =>
+    month ? { from: toApiDate(new Date(year, month - 1, 1)), to: toApiDate(new Date(year, month, 0)) } : { from: `${year}-01-01`, to: `${year}-12-31` };
+
+const SummaryCard = ({ label, icon, value, hint, tone = 'neutral' }: { label: string; icon: string; value: ReactNode; hint?: ReactNode; tone?: 'down' | 'up' | 'neutral' }) => (
+    <div className="col-12 md:col-4">
+        <div className={`card h-full mb-0 debt-summary-card tone-${tone}`}>
+            <div className="debt-summary-label">
+                <i className={icon} aria-hidden />
+                {label}
+            </div>
+            <div className="debt-summary-value">{value}</div>
+            {hint && <div className="debt-summary-hint">{hint}</div>}
+        </div>
+    </div>
+);
+
+interface Props {
+    type: TransactionType;
+}
+
+// Money In and Money Out share this page: Year/Month filters (current month by default) drive the total, the pie
+// chart by category, the breakdowns and the records, so all of them always show the same period.
+const LedgerTypePage = ({ type }: Props) => {
+    const router = useRouter();
+    const { showSuccess, showError } = useToast();
+    const income = type === 'Income';
+    const label = TYPE_LABEL[type];
+
+    const [year, setYear] = useState(CURRENT_YEAR);
+    const [month, setMonth] = useState(new Date().getMonth() + 1);
+    const [categoryId, setCategoryId] = useState<string | null>(null);
+    const [report, setReport] = useState<LedgerReport | null>(null);
+    const [options, setOptions] = useState<LedgerOptions | null>(null);
+    const [schedules, setSchedules] = useState<ScheduledPayment[]>([]);
+    const [dialog, setDialog] = useState<{ transaction: LedgerTransaction | null } | null>(null);
+    const [deleting, setDeleting] = useState<LedgerTransaction | null>(null);
+    const [deleteBusy, setDeleteBusy] = useState(false);
+
+    useEffect(() => {
+        Promise.all([ledgerService.getOptions(), scheduledPaymentService.getAll()])
+            .then(([o, s]) => {
+                setOptions(o);
+                setSchedules(s);
+            })
+            .catch(showError);
+    }, [showError]);
+
+    const loadReport = useCallback(() => {
+        ledgerService
+            .getReport(year, month || null)
+            .then(setReport)
+            .catch(showError);
+    }, [year, month, showError]);
+
+    useEffect(loadReport, [loadReport]);
+
+    const filters = useMemo(() => ({ ...range(year, month), transactionType: type, categoryId: categoryId ?? undefined }), [year, month, type, categoryId]);
+    const data = usePagedData((query) => ledgerService.getPaginated(query, filters), { field: 'transactionDate', order: -1 }, JSON.stringify(filters), 30);
+
+    const reload = () => {
+        data.reload();
+        loadReport();
+    };
+
+    const confirmDelete = async () => {
+        if (!deleting) return;
+        setDeleteBusy(true);
+        try {
+            await ledgerService.delete(deleting.ledgerTransactionId);
+            showSuccess(`${label} deleted.`);
+            setDeleting(null);
+            reload();
+        } catch (error) {
+            showError(error);
+        } finally {
+            setDeleteBusy(false);
+        }
+    };
+
+    const periodLabel = month ? `${monthName(month, 'long')} ${year}` : `${year}`;
+    const previousLabel = month ? `${monthName(month === 1 ? 12 : month - 1)} ${month === 1 ? year - 1 : year}` : `${year - 1}`;
+    const total = (income ? report?.period.totalIncome : report?.period.totalExpenses) ?? 0;
+    const previousTotal = (income ? report?.previousPeriod.totalIncome : report?.previousPeriod.totalExpenses) ?? 0;
+    const recurring = (income ? report?.period.recurringIncome : report?.period.recurringExpenses) ?? 0;
+    const byCategory = (income ? report?.incomeByCategory : report?.expensesByCategory) ?? [];
+    const byDetail = (income ? report?.incomeByDetail : report?.expensesByDetail) ?? [];
+    const byMethod = (income ? report?.incomeByPaymentMethod : report?.expensesByPaymentMethod) ?? [];
+    const change = percentChange(total, previousTotal);
+    const top = byCategory[0];
+
+    const amountCell = (row: LedgerTransaction) => <span className={`font-semibold ${income ? 'debt-down' : ''}`}>{formatPeso(row.amount)}</span>;
+
+    const descriptionCell = (row: LedgerTransaction) => (
+        <div className="flex flex-column gap-1" style={{ minWidth: '12rem' }}>
+            <span className="font-medium">{row.description}</span>
+            {row.remarks && <span className="text-xs text-color-secondary">{row.remarks}</span>}
+        </div>
+    );
+
+    const actionsCell = (row: LedgerTransaction) =>
+        row.loanId ? (
+            // Loan payments are recorded (and changed) in the Loan Tracker; this row follows them.
+            <div className="flex gap-1 justify-content-end">
+                <Button icon="pi pi-external-link" rounded text aria-label={`Open ${row.loanName} in the Loan Tracker`} tooltip="Open in Loan Tracker" tooltipOptions={{ position: 'top' }} onClick={() => router.push(`/loans/${row.loanId}`)} />
+            </div>
+        ) : (
+        <div className="flex gap-1 justify-content-end">
+            <Button icon="pi pi-pencil" rounded text aria-label={`Edit ${row.description}`} disabled={!options} onClick={() => setDialog({ transaction: row })} />
+            <Button icon="pi pi-trash" rounded text severity="danger" aria-label={`Delete ${row.description}`} onClick={() => setDeleting(row)} />
+        </div>
+        );
+
+    return (
+        <>
+            <PageHeader
+                title={label}
+                description={income ? 'Money you received, by source and where it came in.' : 'Money you spent, by category and how you paid.'}
+                icon={income ? 'pi pi-arrow-down-left' : 'pi pi-arrow-up-right'}
+                actions={
+                    <>
+                        <Dropdown value={year} options={YEARS} onChange={(e) => setYear(e.value)} aria-label="Year" />
+                        <Dropdown value={month} options={MONTHS} onChange={(e) => setMonth(e.value)} aria-label="Month" />
+                        <Button label={`Add ${label}`} icon="pi pi-plus" disabled={!options} onClick={() => setDialog({ transaction: null })} />
+                    </>
+                }
+            />
+
+            <div className="grid">
+                <SummaryCard
+                    label={`Total ${label}`}
+                    icon={income ? 'pi pi-arrow-down-left' : 'pi pi-arrow-up-right'}
+                    value={formatPeso(total)}
+                    hint={change === null ? `${periodLabel} · nothing in ${previousLabel}` : `${periodLabel} · ${Math.abs(change).toFixed(1)}% ${change >= 0 ? 'more' : 'less'} than ${previousLabel}`}
+                    tone={total > 0 ? (income ? 'down' : 'up') : 'neutral'}
+                />
+                <SummaryCard label="From recurring" icon="pi pi-sync" value={formatPeso(recurring)} hint={`${formatPeso(total - recurring)} one-time`} />
+                <SummaryCard label={income ? 'Largest source' : 'Largest category'} icon="pi pi-chart-pie" value={top ? top.name : '—'} hint={top ? `${formatPeso(top.amount)} · ${((top.amount / (total || 1)) * 100).toFixed(1)}% of ${periodLabel}` : `Nothing recorded for ${periodLabel}`} />
+            </div>
+
+            <div className="grid mt-3">
+                <div className="col-12 xl:col-6">
+                    <div className="card h-full mb-0">
+                        <PieChart
+                            title={`${label} by category · ${periodLabel}`}
+                            slices={byCategory.map((c) => ({ key: c.id, label: c.name, value: c.amount }))}
+                            format={formatPeso}
+                            centerLabel="Total"
+                            emptyMessage={`No ${label.toLowerCase()} recorded for ${periodLabel}.`}
+                        />
+                    </div>
+                </div>
+                <div className="col-12 xl:col-6 flex flex-column gap-3">
+                    <BreakdownTable title="By subcategory" rows={byDetail} emptyMessage="Nothing in this period." showCategory limit={6} barClassName={income ? 'ledger-share-income' : 'ledger-share-expense'} />
+                    <BreakdownTable title={income ? 'Received through' : 'By payment method'} rows={byMethod} emptyMessage="Nothing in this period." barClassName={income ? 'ledger-share-income' : 'ledger-share-expense'} />
+                </div>
+            </div>
+
+            <div className="card mt-3">
+                <div className="ledger-filter-bar mb-3">
+                    <span className="p-input-icon-left">
+                        <i className="pi pi-search" />
+                        <InputText value={data.search} onChange={(e) => data.setSearch(e.target.value)} placeholder="Search description, remarks, reference" className="w-full" aria-label="Search" />
+                    </span>
+                    <Dropdown
+                        value={categoryId}
+                        options={options ? categoriesFor(options, type).map((c) => ({ label: c.name, value: c.categoryId })) : []}
+                        onChange={(e) => setCategoryId(e.value ?? null)}
+                        placeholder="All categories"
+                        showClear
+                        filter
+                        aria-label="Category"
+                    />
+                </div>
+
+                {data.error && <div className="p-error mb-3">{data.error}</div>}
+
+                <DataTable
+                    value={data.items}
+                    dataKey="ledgerTransactionId"
+                    lazy
+                    paginator
+                    first={data.table.first}
+                    rows={data.table.rows}
+                    totalRecords={data.totalCount}
+                    rowsPerPageOptions={LEDGER_PAGE_SIZES}
+                    sortField={data.table.sortField}
+                    sortOrder={data.table.sortOrder}
+                    onPage={(e: DataTableStateEvent) => data.setTable((s) => ({ ...s, first: e.first, rows: e.rows }))}
+                    onSort={(e: DataTableStateEvent) => data.setTable((s) => ({ ...s, first: 0, sortField: e.sortField, sortOrder: e.sortOrder }))}
+                    loading={data.loading}
+                    size="small"
+                    stripedRows
+                    scrollable
+                    emptyMessage={`No ${label.toLowerCase()} for ${periodLabel}.`}
+                >
+                    <Column field="transactionDate" header="Date" sortable body={(row: LedgerTransaction) => formatDate(row.transactionDate)} className="white-space-nowrap" />
+                    <Column field="description" header="Description" sortable body={descriptionCell} />
+                    <Column header="Category" body={(row: LedgerTransaction) => categoryLabel(row.categoryName, row.categoryDetailName)} />
+                    <Column field="paymentMethodName" header="Payment method" />
+                    <Column header="" body={(row: LedgerTransaction) => (row.source === 'Recurring' ? <Tag value="Recurring" className="ledger-tag-recurring" rounded /> : row.source === 'Loan' ? <Tag value="Loan" className="ledger-tag-loan" rounded /> : null)} />
+                    <Column field="amount" header="Amount" sortable align="right" alignHeader="right" className="white-space-nowrap" body={amountCell} />
+                    <Column header="Actions" alignHeader="right" body={actionsCell} style={{ width: '1%' }} className="white-space-nowrap" />
+                </DataTable>
+                <p className="text-xs text-color-secondary mt-3 mb-0">
+                    {data.totalCount} record{data.totalCount === 1 ? '' : 's'} · {periodLabel}
+                </p>
+            </div>
+
+            {options && dialog && <TransactionDialog visible options={options} schedules={schedules} transaction={dialog.transaction} defaultType={type} onHide={() => setDialog(null)} onSaved={reload} />}
+
+            <ConfirmDialog
+                visible={!!deleting}
+                header={`Delete ${label}`}
+                message={
+                    deleting && (
+                        <>
+                            Delete <b>{deleting.description}</b> ({formatPeso(deleting.amount)}, {formatDate(deleting.transactionDate)})?
+                            {deleting.scheduledPeriodDate && ' It was added by a recurring payment and will not be added again.'}
+                        </>
+                    )
+                }
+                loading={deleteBusy}
+                onConfirm={confirmDelete}
+                onHide={() => setDeleting(null)}
+            />
+        </>
+    );
+};
+
+export default LedgerTypePage;

@@ -9,6 +9,15 @@ const model: AppMenuItem[] = [
         items: [{ label: 'Dashboard', icon: 'pi pi-fw pi-home', to: '/' }]
     },
     {
+        label: 'Personal Ledger',
+        items: [
+            { label: 'Money In', icon: 'pi pi-fw pi-arrow-down-left', to: '/ledger/money-in' },
+            { label: 'Money Out', icon: 'pi pi-fw pi-arrow-up-right', to: '/ledger/money-out' },
+            { label: 'Recurring', icon: 'pi pi-fw pi-sync', to: '/ledger/recurring' },
+            { label: 'Reports', icon: 'pi pi-fw pi-chart-bar', to: '/ledger/reports' }
+        ]
+    },
+    {
         label: 'Credit Card Tracker',
         items: [
             {
@@ -22,6 +31,11 @@ const model: AppMenuItem[] = [
             // Each card's page holds its statement history and payments.
             { label: 'My Credit Cards', icon: 'pi pi-fw pi-credit-card', to: '/credit-cards' }
         ]
+    },
+    {
+        label: 'Loan Tracker',
+        // Each loan's page holds its monthly breakdown, payments and advance usage.
+        items: [{ label: 'My Loans', icon: 'pi pi-fw pi-building', to: '/loans' }]
     },
     {
         label: 'Administration',

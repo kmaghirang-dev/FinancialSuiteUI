@@ -23,14 +23,25 @@ interface Props {
     rangeLabel: string;
 }
 
-// The five headline numbers. Outstanding debt and overall reduction are as of today; the rest follow the selected period.
+// The five headline numbers. Total debt (card balances + unbilled installments) and overall reduction are as of today;
+// the rest follow the selected period. Debt movement is the actual one: installment conversions are not a reduction.
 const DebtSummaryCards = ({ summary, rangeLabel }: Props) => {
     const reductionPercent = summary.debtReductionPercent;
 
     return (
         <div className="grid">
             <div className="col-12 md:col-6 xl:col">
-                <SummaryCard label="Total outstanding debt" icon="pi pi-credit-card" value={formatPeso(summary.totalOutstanding)} hint={`Across ${summary.cardCount} card${summary.cardCount === 1 ? '' : 's'}, as of today`} tone="neutral" />
+                <SummaryCard
+                    label="Total debt"
+                    icon="pi pi-credit-card"
+                    value={formatPeso(summary.totalDebt)}
+                    hint={
+                        summary.totalInstallmentBalance > 0
+                            ? `${formatPeso(summary.totalOutstanding)} on the cards + ${formatPeso(summary.totalInstallmentBalance)} unbilled installments, as of today`
+                            : `Across ${summary.cardCount} card${summary.cardCount === 1 ? '' : 's'}, as of today`
+                    }
+                    tone="neutral"
+                />
             </div>
             <div className="col-12 md:col-6 xl:col">
                 <SummaryCard
@@ -43,7 +54,7 @@ const DebtSummaryCards = ({ summary, rangeLabel }: Props) => {
             </div>
             <div className="col-12 md:col-6 xl:col">
                 <SummaryCard
-                    label="Estimated net card activity"
+                    label="New charges (net)"
                     icon="pi pi-shopping-cart"
                     value={formatPeso(summary.estimatedNetActivity)}
                     hint={summary.completedPeriodCount === 0 ? `No completed statement periods · ${rangeLabel}` : `${summary.completedPeriodCount} completed period${summary.completedPeriodCount === 1 ? '' : 's'} · ${rangeLabel}`}
@@ -52,11 +63,20 @@ const DebtSummaryCards = ({ summary, rangeLabel }: Props) => {
             </div>
             <div className="col-12 md:col-6 xl:col">
                 <SummaryCard
-                    label="Net debt movement"
-                    icon={summary.netDebtMovement < 0 ? 'pi pi-arrow-down' : summary.netDebtMovement > 0 ? 'pi pi-arrow-up' : 'pi pi-minus'}
-                    value={formatSignedPeso(summary.netDebtMovement)}
-                    hint={summary.netDebtMovement < 0 ? `Debt decreased · ${rangeLabel}` : summary.netDebtMovement > 0 ? `Debt increased · ${rangeLabel}` : `No change · ${rangeLabel}`}
-                    tone={toneOf(summary.netDebtMovement)}
+                    label="Actual debt movement"
+                    icon={summary.adjustedDebtMovement < 0 ? 'pi pi-arrow-down' : summary.adjustedDebtMovement > 0 ? 'pi pi-arrow-up' : 'pi pi-minus'}
+                    value={formatSignedPeso(summary.adjustedDebtMovement)}
+                    hint={
+                        <>
+                            {summary.adjustedDebtMovement < 0 ? 'Debt decreased' : summary.adjustedDebtMovement > 0 ? 'Debt increased' : 'No change'} · {rangeLabel}
+                            {summary.installmentConversions > 0 && (
+                                <div>
+                                    SOA difference {formatSignedPeso(summary.netDebtMovement)}, incl. {formatPeso(summary.installmentConversions)} converted to installments
+                                </div>
+                            )}
+                        </>
+                    }
+                    tone={toneOf(summary.adjustedDebtMovement)}
                 />
             </div>
             <div className="col-12 md:col-6 xl:col">

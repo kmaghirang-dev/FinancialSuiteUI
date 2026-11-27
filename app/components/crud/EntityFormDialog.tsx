@@ -21,6 +21,10 @@ interface Props<TForm extends FieldValues> {
 
 const FORM_ID = 'entity-form';
 
+// For each field with resetWhenChanged: the current values of the fields it depends on.
+const dependencyKeys = (fields: FormFieldConfig[], values: Record<string, any>) =>
+    Object.fromEntries(fields.filter((field) => field.resetWhenChanged?.length).map((field) => [field.name, JSON.stringify(field.resetWhenChanged!.map((name) => values[name] ?? null))]));
+
 const EntityFormDialog = <TForm extends FieldValues>({ visible, header, fields, schema, values, saving, width, onHide, onSubmit }: Props<TForm>) => {
     const {
         control,
@@ -31,11 +35,27 @@ const EntityFormDialog = <TForm extends FieldValues>({ visible, header, fields, 
         formState: { errors }
     } = useForm<TForm>({ resolver: zodResolver(schema), defaultValues: values as any });
 
+    const previousDependencies = useRef<Record<string, string>>(dependencyKeys(fields, values as Record<string, any>));
+
     useEffect(() => {
-        if (visible) reset(values);
-    }, [visible, values, reset]);
+        if (!visible) return;
+        // Loading a record is not a user change, so it must not clear the dependent fields.
+        previousDependencies.current = dependencyKeys(fields, values as Record<string, any>);
+        reset(values);
+    }, [visible, values, reset]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const current = watch();
+
+    // A dependent field (e.g. a subcategory) is cleared when the field it depends on changes.
+    const dependencies = dependencyKeys(fields, current);
+    const dependenciesKey = JSON.stringify(dependencies);
+    useEffect(() => {
+        const previous = previousDependencies.current;
+        previousDependencies.current = dependencies;
+        Object.entries(dependencies).forEach(([name, key]) => {
+            if (previous[name] !== undefined && previous[name] !== key) setValue(name as any, null as any);
+        });
+    }, [dependenciesKey]); // eslint-disable-line react-hooks/exhaustive-deps
     const shownFields = fields.filter((field) => !field.hidden?.(current));
     const hiddenKey = fields
         .filter((field) => !shownFields.includes(field))
@@ -77,7 +97,7 @@ const EntityFormDialog = <TForm extends FieldValues>({ visible, header, fields, 
         <Dialog visible={visible} header={header} modal footer={footer} onHide={onHide} className="p-fluid" style={{ width: width ?? '40rem' }} breakpoints={width ? { '1280px': '95vw' } : { '640px': '95vw' }}>
             <form id={FORM_ID} onSubmit={handleSubmit(onSubmit)} className="formgrid grid pt-2">
                 {shownFields.map((field) => (
-                    <FormField key={field.name} config={field} control={control} errors={errors} />
+                    <FormField key={field.name} config={field} control={control} errors={errors} values={current} />
                 ))}
             </form>
         </Dialog>

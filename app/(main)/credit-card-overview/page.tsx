@@ -150,7 +150,10 @@ const CreditCardOverviewPage = () => {
                                                     </div>
                                                 </div>
                                                 <div className="flex flex-column align-items-end gap-1">
-                                                    <span className={`font-semibold white-space-nowrap ${movementClass(period.netDebtMovement)}`}>{formatSignedPeso(period.netDebtMovement)}</span>
+                                                    <span className={`font-semibold white-space-nowrap ${movementClass(period.adjustedDebtMovement)}`} title="Actual debt movement">
+                                                        {formatSignedPeso(period.adjustedDebtMovement)}
+                                                    </span>
+                                                    {period.installmentConversions > 0 && <span className="text-xs text-color-secondary white-space-nowrap">SOA {formatSignedPeso(period.netDebtMovement)}</span>}
                                                     <DebtStatusTag status={period.debtStatus} />
                                                 </div>
                                             </li>

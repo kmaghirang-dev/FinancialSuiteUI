@@ -562,7 +562,7 @@ body {
         font-weight: 600;
         line-height: 1.2;
         color: var(--app-brand-900);
-        overflow-wrap: anywhere;
+        overflow-wrap: break-word;
     }
 
     &.tone-down .debt-summary-value {
@@ -645,6 +645,16 @@ body {
     .statement-preview-total {
         font-weight: 600;
     }
+
+    // "Bank SOA" / "Actual debt movement" headings inside the preview.
+    .statement-preview-section {
+        font-size: 0.75rem;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--text-color-secondary);
+        padding-bottom: 0.15rem;
+    }
 }
 
 // Nested sidebar submenus (e.g. Credit Card Tracker > Reports) open when their item is hovered or active.
@@ -674,3 +684,270 @@ body {
 .login-card {
     border-top: 4px solid var(--app-gold-500);
 }
+
+/* Loan Tracker: duration colors are set inline (see components/loan/loanFormat.ts); month statuses use these tags. */
+.loan-duration-badge {
+    display: inline-block;
+    padding: 0.2rem 0.6rem;
+    border-radius: 1rem;
+    color: #ffffff;
+    font-size: 0.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.loan-duration-badge-sm {
+    padding: 0.1rem 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+}
+
+.loan-duration-dot {
+    display: inline-block;
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.loan-terms-preview {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+    border-radius: 6px;
+    background: var(--debt-neutral-soft);
+}
+
+.p-tag.loan-status-tag {
+    white-space: nowrap;
+
+    &.loan-status-paid {
+        background: var(--debt-down-soft);
+        color: var(--debt-down);
+    }
+
+    &.loan-status-overpaid {
+        background: var(--debt-down);
+        color: #ffffff;
+    }
+
+    &.loan-status-advance {
+        background: #e0ecfa;
+        color: #1d4ed8;
+    }
+
+    &.loan-status-underpaid {
+        background: #fdf0dc;
+        color: #9a5b00;
+    }
+
+    &.loan-status-notpaid {
+        background: var(--debt-up);
+        color: #ffffff;
+    }
+
+    &.loan-status-upcoming {
+        background: var(--debt-neutral-soft);
+        color: var(--debt-neutral);
+    }
+}
+
+.p-datatable .p-datatable-tbody > tr.loan-current-row > td {
+    background: #fff8e1;
+    font-weight: 600;
+}
+
+// Second line of the ahead/behind field: the amount in monthly payments.
+.loan-ahead-months {
+    font-size: 0.8em;
+    font-weight: 500;
+    opacity: 0.85;
+}
+
+// Personal Ledger
+.ledger-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+
+    > * {
+        flex: 1 1 12rem;
+        min-width: 0;
+    }
+
+    > .p-input-icon-left {
+        flex: 2 1 16rem;
+    }
+
+    > .p-button {
+        flex: 0 0 auto;
+    }
+}
+
+.p-tag {
+    &.ledger-tag-recurring,
+    &.ledger-tag-income,
+    &.ledger-tag-expense {
+        white-space: nowrap;
+    }
+
+    &.ledger-tag-recurring {
+        background: #e0ecfa;
+        color: #1d4ed8;
+    }
+
+    &.ledger-tag-income {
+        background: var(--debt-down-soft);
+        color: var(--debt-down);
+    }
+
+    &.ledger-tag-expense {
+        background: var(--debt-up-soft);
+        color: var(--debt-up);
+    }
+
+    &.ledger-tag-loan {
+        white-space: nowrap;
+        background: #f3e8ff;
+        color: #6d28d9;
+    }
+}
+
+// Pie chart: ring + legend side by side, legend below on narrow screens.
+.pie-chart-body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1.5rem;
+}
+
+.pie-chart-plot {
+    position: relative;
+    flex: 0 0 auto;
+    margin: 0 auto;
+}
+
+.pie-chart-slice {
+    // 2px surface gap between slices.
+    stroke: var(--surface-card);
+    stroke-width: 2px;
+    cursor: pointer;
+    transition: opacity 0.15s;
+
+    &.is-dimmed {
+        opacity: 0.35;
+    }
+
+    &:focus {
+        outline: none;
+    }
+}
+
+.pie-chart-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 0 3.5rem;
+    pointer-events: none;
+}
+
+.pie-chart-center-label {
+    font-size: 0.75rem;
+    color: var(--text-color-secondary);
+    overflow-wrap: break-word;
+}
+
+.pie-chart-center-value {
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+
+.pie-chart-legend {
+    flex: 1 1 14rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+
+    li {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.2rem 0.4rem;
+        border-radius: 4px;
+
+        &.is-active {
+            background: var(--surface-hover);
+        }
+    }
+}
+
+.pie-chart-swatch {
+    flex: 0 0 auto;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+}
+
+.pie-chart-legend-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: break-word;
+}
+
+.pie-chart-legend-value {
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.pie-chart-legend-share {
+    min-width: 3rem;
+    text-align: right;
+    font-size: 0.75rem;
+    color: var(--text-color-secondary);
+}
+
+.ledger-breakdown {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+}
+
+.ledger-breakdown-name {
+    min-width: 0;
+    overflow-wrap: break-word;
+}
+
+.ledger-share-track {
+    height: 0.4rem;
+    margin: 0.3rem 0 0.2rem;
+    border-radius: 999px;
+    background: var(--debt-neutral-soft);
+    overflow: hidden;
+}
+
+.ledger-share-bar {
+    height: 100%;
+    border-radius: 999px;
+
+    &.ledger-share-expense {
+        background: var(--debt-up);
+    }
+
+    &.ledger-share-income {
+        background: var(--debt-down);
+    }
+}
+

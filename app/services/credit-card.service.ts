@@ -19,6 +19,11 @@ export interface CreditCard extends AuditFields {
     notes: string;
     // Calculated by the API from statements and payments.
     currentOutstanding: number;
+    // Installment principal not yet charged to the SOA; currentOutstanding + installmentBalance = totalDebt.
+    installmentBalance: number;
+    totalDebt: number;
+    remainingInstallmentObligation: number;
+    activeInstallmentPlanCount: number;
     availableCredit: number | null;
     latestStatementBalance: number;
     latestStatementDate: string | null;
@@ -52,10 +57,39 @@ export interface StatementPeriod {
     openingBalance: number;
     totalPayments: number;
     paymentCount: number;
+    // Debt-increasing charges net of refunds: SOA difference + payments + conversions - installment principal billed.
     estimatedNetActivity: number;
     closingBalance: number;
+    // Bank SOA difference: closing - opening.
     netDebtMovement: number;
+    // Installment conversions in the period: a reclassification, never a payment.
+    installmentConversions: number;
+    installmentConversionCount: number;
+    installmentPrincipalBilled: number;
+    installmentInterestBilled: number;
+    installmentFeesBilled: number;
+    installmentChargeCount: number;
+    // Change in total debt (SOA + unbilled installments); debtStatus comes from this.
+    adjustedDebtMovement: number;
     debtStatus: DebtStatus;
+    // The SOA breakdown, when one was entered.
+    hasBreakdown: boolean;
+    purchases: number | null;
+    interestCharges: number | null;
+    fees: number | null;
+    refundsAndCredits: number | null;
+    otherAdjustments: number | null;
+    // What the breakdown does not explain; 0 = matches the SOA; null = no breakdown.
+    reconciliationDifference: number | null;
+    installmentBalance: number;
+    totalDebt: number;
+    // Payments that settle this SOA (picked, or by default the next payments after its cutoff). Display only.
+    paidTowardStatement: number;
+    paidTowardStatementCount: number;
+    // Converted to installments out of this SOA's balance instead of being paid.
+    convertedFromStatement: number;
+    amountLeftToPay: number;
+    isFullyPaid: boolean;
     isLatest: boolean;
     notes: string;
 }
@@ -67,7 +101,12 @@ export interface OpenPeriod {
     openingBalance: number;
     paymentsSoFar: number;
     paymentCount: number;
+    installmentConversionsSoFar: number;
+    installmentChargesSoFar: number;
     currentOutstanding: number;
+    installmentBalance: number;
+    totalDebt: number;
+    adjustedDebtMovementSoFar: number;
 }
 
 export interface CreditCardLedger {
@@ -80,7 +119,14 @@ export interface CreditCardLedger {
     isActive: boolean;
     initialBalance: number;
     initialBalanceDate: string;
+    // Initial balance plus the unbilled principal of plans converted before it.
+    initialTotalDebt: number;
+    paidTowardInitialBalance: number;
+    convertedFromInitialBalance: number;
     currentOutstanding: number;
+    installmentBalance: number;
+    totalDebt: number;
+    remainingInstallmentObligation: number;
     latestStatementBalance: number;
     latestStatementDate: string | null;
     statementCount: number;
@@ -93,12 +139,21 @@ export interface CreditCardLedger {
 export interface CreditCardSummary {
     cardCount: number;
     totalOutstanding: number;
+    totalInstallmentBalance: number;
+    totalDebt: number;
+    remainingInstallmentObligation: number;
     totalPayments: number;
     paymentCount: number;
     estimatedNetActivity: number;
     completedPeriodCount: number;
+    // Bank SOA difference.
     netDebtMovement: number;
+    installmentConversions: number;
+    installmentConversionCount: number;
+    // Change in total debt; debtStatus comes from this.
+    adjustedDebtMovement: number;
     debtStatus: DebtStatus;
+    // Initial total debt (installment balance included).
     initialTotalBalance: number;
     debtReduction: number;
     debtReductionPercent: number | null;
@@ -110,9 +165,22 @@ export interface CreditCardOverview {
     summary: CreditCardSummary;
     cards: CreditCardLedger[];
     // Month-end statement balances ("yyyy-MM"), then today's outstanding balance (isCurrent).
-    balanceTrend: { month: string; date: string; balance: number; isCurrent: boolean }[];
+    balanceTrend: { month: string; date: string; balance: number; installmentBalance: number; totalDebt: number; isCurrent: boolean }[];
     // Completed periods grouped by the month of their cutoff.
-    periodTotals: { month: string; periodCount: number; totalPayments: number; estimatedNetActivity: number; netDebtMovement: number }[];
+    periodTotals: {
+        month: string;
+        periodCount: number;
+        totalPayments: number;
+        estimatedNetActivity: number;
+        netDebtMovement: number;
+        // Null when no statement in the month has a breakdown.
+        purchases: number | null;
+        installmentConversions: number;
+        installmentPrincipalBilled: number;
+        installmentInterestAndFees: number;
+        adjustedDebtMovement: number;
+        installmentBalance: number;
+    }[];
 }
 
 export interface OverviewFilter {
@@ -130,10 +198,24 @@ export interface CreditCardStatement extends Omit<AuditFields, 'isActive'> {
     periodEndDate: string;
     openingBalance: number;
     closingBalance: number;
+    purchases: number | null;
+    interestCharges: number | null;
+    fees: number | null;
+    refundsAndCredits: number | null;
+    otherAdjustments: number | null;
     notes: string;
 }
 
-export interface CreditCardStatementRequest {
+// The optional SOA breakdown; null = not entered. Installment conversions and charges come from the plans.
+export interface StatementBreakdown {
+    purchases?: number | null;
+    interestCharges?: number | null;
+    fees?: number | null;
+    refundsAndCredits?: number | null;
+    otherAdjustments?: number | null;
+}
+
+export interface CreditCardStatementRequest extends StatementBreakdown {
     creditCardId: string;
     statementDate: string;
     periodStartDate: string;
@@ -152,12 +234,19 @@ export interface StatementPreview {
     newBalance: number | null;
     estimatedNetActivity: number | null;
     netDebtMovement: number | null;
+    installmentConversions: number;
+    installmentConversionCount: number;
+    installmentPrincipalBilled: number;
+    installmentInterestBilled: number;
+    installmentFeesBilled: number;
+    adjustedDebtMovement: number | null;
     debtStatus: DebtStatus | null;
+    reconciliationDifference: number | null;
     laterStatementCount: number;
     problem: string | null;
 }
 
-export interface StatementPreviewQuery {
+export interface StatementPreviewQuery extends StatementBreakdown {
     creditCardId: string;
     periodStartDate?: string;
     periodEndDate: string;
@@ -178,6 +267,14 @@ export interface CreditCardPayment extends Omit<AuditFields, 'isActive'> {
     statementPeriodEndDate: string | null;
     // On or before the card's initial balance date: already in that balance, so not counted.
     isBeforeInitialBalance: boolean;
+    // The SOA picked as the one this payment settles; null = not picked.
+    paysStatementId: string | null;
+    // The bill it settles as shown: the picked SOA, else the latest SOA before the payment, else the initial balance.
+    paysForPeriodStartDate: string | null;
+    paysForPeriodEndDate: string | null;
+    paysForStatementBalance: number | null;
+    paysInitialBalance: boolean;
+    isPaysForPicked: boolean;
 }
 
 export interface CreditCardPaymentRequest {
@@ -185,6 +282,63 @@ export interface CreditCardPaymentRequest {
     paymentDate: string;
     amount: number;
     paymentReference?: string | null;
+    notes?: string | null;
+    // Display only: which SOA the payment settles. It still counts toward the period it was posted in.
+    paysStatementId?: string | null;
+}
+
+export type InstallmentPlanStatus = 'Active' | 'Completed' | 'Pre-terminated';
+
+export interface InstallmentCharge {
+    planId: string;
+    number: number;
+    date: string;
+    principal: number;
+    interest: number;
+    fee: number;
+    isPreTermination: boolean;
+    total: number;
+}
+
+// Part of a card's balance converted into installments: a reclassification of debt, not a payment.
+export interface CreditCardInstallmentPlan extends Omit<AuditFields, 'isActive'> {
+    creditCardInstallmentPlanId: string;
+    creditCardId: string;
+    creditCardName: string;
+    conversionDate: string;
+    convertedAmount: number;
+    termMonths: number;
+    monthlyAmortization: number;
+    processingFee: number;
+    firstBillingDate: string;
+    preTerminationDate: string | null;
+    reference: string;
+    notes: string;
+    // Calculated from the schedule as of today.
+    status: InstallmentPlanStatus;
+    isPreExisting: boolean;
+    billedCount: number;
+    remainingCount: number;
+    principalBilled: number;
+    unbilledPrincipal: number;
+    remainingInterest: number;
+    remainingObligation: number;
+    totalInterest: number;
+    nextBillingDate: string | null;
+    lastBillingDate: string | null;
+    schedule: InstallmentCharge[];
+}
+
+export interface CreditCardInstallmentPlanRequest {
+    creditCardId: string;
+    conversionDate: string;
+    convertedAmount: number;
+    termMonths: number;
+    monthlyAmortization: number;
+    processingFee: number;
+    firstBillingDate: string;
+    preTerminationDate?: string | null;
+    reference?: string | null;
     notes?: string | null;
 }
 
@@ -197,6 +351,7 @@ export type PaymentFilters = {
 const cards = createService('credit-cards');
 const statements = createService('credit-card-statements');
 const payments = createService('credit-card-payments');
+const installmentPlans = createService('credit-card-installment-plans');
 
 export const creditCardService = {
     // Active cards by default; isActive '' lists archived ones too.
@@ -224,4 +379,12 @@ export const creditCardPaymentService = {
     create: (data: CreditCardPaymentRequest) => payments.create(data),
     update: (id: string, data: CreditCardPaymentRequest) => payments.update(id, data),
     delete: (id: string) => payments.delete(id)
+};
+
+export const creditCardInstallmentPlanService = {
+    getAll: (creditCardId?: string) => apiClient<CreditCardInstallmentPlan[]>(`credit-card-installment-plans${creditCardId ? `?creditCardId=${creditCardId}` : ''}`),
+    getById: (id: string) => installmentPlans.getById<CreditCardInstallmentPlan>(id),
+    create: (data: CreditCardInstallmentPlanRequest) => installmentPlans.create(data),
+    update: (id: string, data: CreditCardInstallmentPlanRequest) => installmentPlans.update(id, data),
+    delete: (id: string) => installmentPlans.delete(id)
 };
