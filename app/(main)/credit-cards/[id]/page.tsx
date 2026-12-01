@@ -17,7 +17,7 @@ import InstallmentPlanDialog from '@/app/components/credit-card/InstallmentPlanD
 import PaymentDialog from '@/app/components/credit-card/PaymentDialog';
 import StatementDialog from '@/app/components/credit-card/StatementDialog';
 import StatementHistoryTable, { historyRows, HistoryRow } from '@/app/components/credit-card/StatementHistoryTable';
-import { formatDate, formatPeriod, formatPeso, formatSignedPeso, movementClass } from '@/app/components/credit-card/format';
+import { formatDate, formatPeso, formatSignedPeso, formatSoaMonth, movementClass } from '@/app/components/credit-card/format';
 import {
     CreditCardInstallmentPlan,
     creditCardInstallmentPlanService,
@@ -43,8 +43,14 @@ const Stat = ({ label, value, hint }: { label: string; value: ReactNode; hint?: 
 // Where a payment is posted (and counted in the calculations): a recorded statement period, the open period, or
 // (on or before the baseline) nowhere.
 const postedIn = (payment: CreditCardPayment) => {
-    if (payment.isBeforeInitialBalance) return <Tag value="Already in initial balance" icon="pi pi-flag" className="debt-tag-baseline" rounded />;
-    if (payment.statementPeriodEndDate) return `Period ending ${formatDate(payment.statementPeriodEndDate)}`;
+    if (payment.isBeforeInitialBalance) return <Tag value="Already in starting balance" icon="pi pi-flag" className="debt-tag-baseline" rounded />;
+    if (payment.statementDate)
+        return (
+            <div>
+                <div>{formatSoaMonth(payment.statementDate)}</div>
+                <div className="text-xs text-color-secondary">Payments received, cutoff {formatDate(payment.statementPeriodEndDate)}</div>
+            </div>
+        );
     return <DebtStatusTag status="Pending" />;
 };
 
@@ -53,7 +59,7 @@ const paysFor = (payment: CreditCardPayment) => {
     if (payment.isBeforeInitialBalance) return <span className="text-color-secondary">—</span>;
     return (
         <div>
-            <div>{payment.paysInitialBalance ? 'Initial balance' : payment.paysForPeriodStartDate ? `SOA ${formatPeriod(payment.paysForPeriodStartDate, payment.paysForPeriodEndDate!)}` : '—'}</div>
+            <div>{payment.paysInitialBalance ? 'Starting balance' : payment.paysForStatementDate ? formatSoaMonth(payment.paysForStatementDate) : '—'}</div>
             <div className="text-xs text-color-secondary">{payment.isPaysForPicked ? 'Picked' : 'Default (latest SOA before it)'}</div>
         </div>
     );

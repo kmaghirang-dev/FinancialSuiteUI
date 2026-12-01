@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { FormFieldConfig } from '@/app/components/crud/FormField';
 import { CreditCard, CreditCardPayment, CreditCardPaymentRequest, StatementPeriod } from '@/app/services/credit-card.service';
 import { cardOptions } from './CreditCardFilterBar';
-import { formatPeriod, formatPeso, parseApiDate, toApiDate, today } from './format';
+import { formatDate, formatPeso, formatSoaMonth, parseApiDate, toApiDate, today } from './format';
 
 export interface PaymentForm {
     creditCardId: string;
@@ -34,7 +34,7 @@ const AUTO = { label: 'Latest SOA before the payment date (default)', value: '' 
 const paysForOptions = (statementsByCard: StatementsByCard) => (values: Record<string, any>) => {
     const paymentDate: Date | null = values.paymentDate ?? null;
     const statements = (statementsByCard[values.creditCardId] ?? []).filter((s) => !paymentDate || parseApiDate(s.periodEndDate) < paymentDate);
-    return [AUTO, ...statements.map((s) => ({ label: `SOA ${formatPeriod(s.periodStartDate, s.periodEndDate)} · ${formatPeso(s.closingBalance)}`, value: s.statementId }))];
+    return [AUTO, ...statements.map((s) => ({ label: `${formatSoaMonth(s.statementDate)} · ${formatPeso(s.closingBalance)}${s.dueDate ? ` · due ${formatDate(s.dueDate)}` : ''}`, value: s.statementId }))];
 };
 
 // includeArchived keeps archived cards selectable, so an existing payment on one can still be edited.

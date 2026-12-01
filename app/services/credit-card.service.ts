@@ -88,7 +88,12 @@ export interface StatementPeriod {
     paidTowardStatementCount: number;
     // Converted to installments out of this SOA's balance instead of being paid.
     convertedFromStatement: number;
+    // From the card's payment due day; null when it isn't set.
+    dueDate: string | null;
+    // Left to pay on the latest SOA only. On an older SOA the unpaid part is already inside the next SOA's
+    // balance, so it shows as carried instead of being counted twice.
     amountLeftToPay: number;
+    carriedToNextStatement: number;
     isFullyPaid: boolean;
     isLatest: boolean;
     notes: string;
@@ -218,13 +223,15 @@ export interface StatementBreakdown {
 export interface CreditCardStatementRequest extends StatementBreakdown {
     creditCardId: string;
     statementDate: string;
-    periodStartDate: string;
     periodEndDate: string;
     closingBalance: number;
     notes?: string | null;
 }
 
 export interface StatementPreview {
+    // Derived: the day after the previous cutoff.
+    periodStartDate: string;
+    dueDate: string | null;
     previousBalance: number;
     previousCutoffDate: string;
     opensFromInitialBalance: boolean;
@@ -248,7 +255,7 @@ export interface StatementPreview {
 
 export interface StatementPreviewQuery extends StatementBreakdown {
     creditCardId: string;
-    periodStartDate?: string;
+    statementDate?: string;
     periodEndDate: string;
     closingBalance?: number | null;
     creditCardStatementId?: string;
@@ -265,11 +272,13 @@ export interface CreditCardPayment extends Omit<AuditFields, 'isActive'> {
     // The statement period it counts toward; null = pending the next statement.
     statementId: string | null;
     statementPeriodEndDate: string | null;
+    statementDate: string | null;
     // On or before the card's initial balance date: already in that balance, so not counted.
     isBeforeInitialBalance: boolean;
     // The SOA picked as the one this payment settles; null = not picked.
     paysStatementId: string | null;
     // The bill it settles as shown: the picked SOA, else the latest SOA before the payment, else the initial balance.
+    paysForStatementDate: string | null;
     paysForPeriodStartDate: string | null;
     paysForPeriodEndDate: string | null;
     paysForStatementBalance: number | null;

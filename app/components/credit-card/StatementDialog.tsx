@@ -12,7 +12,7 @@ import { CreditCard, creditCardStatementService, StatementPreview } from '@/app/
 import { useToast } from '@/layout/context/toastcontext';
 import { cardOptions } from './CreditCardFilterBar';
 import DebtStatusTag from './DebtStatusTag';
-import { addDays, formatDate, formatPeso, formatSignedPeso, movementClass, parseApiDate, toApiDate, today } from './format';
+import { addDays, formatDate, formatPeriod, formatPeso, formatSignedPeso, formatSoaMonth, movementClass, parseApiDate, toApiDate, today } from './format';
 
 interface Props {
     visible: boolean;
@@ -26,8 +26,7 @@ interface Props {
 
 interface FormState {
     creditCardId: string;
-    statementDate: Date | null;
-    periodStartDate: Date | null;
+    // The SOA date (its cutoff). It names the SOA month; the period start is derived from the previous SOA.
     periodEndDate: Date | null;
     closingBalance: number | null;
     // Optional SOA breakdown; null = not entered.
@@ -51,8 +50,6 @@ const BREAKDOWN_FIELDS: { name: BreakdownField; label: string; hint: string; all
 
 const EMPTY: FormState = {
     creditCardId: '',
-    statementDate: null,
-    periodStartDate: null,
     periodEndDate: null,
     closingBalance: null,
     purchases: null,
@@ -71,7 +68,7 @@ const breakdownOf = (form: FormState) => ({
     otherAdjustments: form.otherAdjustments
 });
 
-// The next period starts the day after the latest cutoff and ends on the card's cutoff day (or a month later).
+// The next SOA's cutoff: the card's cutoff day after the latest cutoff (or a month later).
 const suggestPeriod = (card: CreditCard) => {
     const start = addDays(parseApiDate(card.latestCutoffDate), 1);
     let end: Date;
@@ -82,7 +79,7 @@ const suggestPeriod = (card: CreditCard) => {
     } else {
         end = addDays(new Date(start.getFullYear(), start.getMonth() + 1, start.getDate()), -1);
     }
-    return { periodStartDate: start, periodEndDate: end, statementDate: end <= today() ? end : today() };
+    return { periodEndDate: end };
 };
 
 const FORM_ID = 'statement-form';
@@ -114,8 +111,6 @@ const StatementDialog = ({ visible, cards, statementId, creditCardId, onHide, on
                 .then((s) =>
                     setForm({
                         creditCardId: s.creditCardId,
-                        statementDate: parseApiDate(s.statementDate),
-                        periodStartDate: parseApiDate(s.periodStartDate),
                         periodEndDate: parseApiDate(s.periodEndDate),
                         closingBalance: s.closingBalance,
                         purchases: s.purchases,
@@ -151,7 +146,7 @@ const StatementDialog = ({ visible, cards, statementId, creditCardId, onHide, on
             creditCardStatementService
                 .getPreview({
                     creditCardId: form.creditCardId,
-                    periodStartDate: form.periodStartDate ? toApiDate(form.periodStartDate) : undefined,
+                    statementDate: toApiDate(form.periodEndDate!),
                     periodEndDate: toApiDate(form.periodEndDate!),
                     closingBalance: form.closingBalance,
                     purchases: form.purchases,
@@ -169,20 +164,12 @@ const StatementDialog = ({ visible, cards, statementId, creditCardId, onHide, on
             cancelled = true;
             clearTimeout(timeout);
         };
-    }, [visible, loading, form.creditCardId, form.periodStartDate, form.periodEndDate, form.closingBalance, form.purchases, form.interestCharges, form.fees, form.refundsAndCredits, form.otherAdjustments, statementId]);
+    }, [visible, loading, form.creditCardId, form.periodEndDate, form.closingBalance, form.purchases, form.interestCharges, form.fees, form.refundsAndCredits, form.otherAdjustments, statementId]);
 
     const errors = {
         creditCardId: !form.creditCardId ? 'Credit card is required' : null,
-        periodStartDate: !form.periodStartDate ? 'Period start is required' : null,
-        periodEndDate: !form.periodEndDate ? 'Period end is required' : form.periodStartDate && form.periodEndDate < form.periodStartDate ? 'Period end must be on or after the start' : null,
-        statementDate: !form.statementDate
-            ? 'Statement date is required'
-            : form.statementDate > today()
-            ? 'Statement date cannot be in the future'
-            : form.periodEndDate && form.statementDate < form.periodEndDate
-            ? 'Statement date must be on or after the period end'
-            : null,
-        closingBalance: form.closingBalance === null ? 'Closing balance is required' : null
+        periodEndDate: !form.periodEndDate ? 'SOA date is required' : form.periodEndDate > today() ? 'This SOA has not been issued yet' : null,
+        closingBalance: form.closingBalance === null ? 'SOA balance is required' : null
     };
     const hasErrors = Object.values(errors).some(Boolean);
     const errorFor = (field: keyof typeof errors) => (submitted ? errors[field] : null);
@@ -193,8 +180,7 @@ const StatementDialog = ({ visible, cards, statementId, creditCardId, onHide, on
         setSaving(true);
         const request = {
             creditCardId: form.creditCardId,
-            statementDate: toApiDate(form.statementDate!),
-            periodStartDate: toApiDate(form.periodStartDate!),
+            statementDate: toApiDate(form.periodEndDate!),
             periodEndDate: toApiDate(form.periodEndDate!),
             closingBalance: form.closingBalance!,
             ...breakdownOf(form),
@@ -223,7 +209,7 @@ const StatementDialog = ({ visible, cards, statementId, creditCardId, onHide, on
         </div>
     );
 
-    const previousLabel = preview ? (preview.opensFromInitialBalance ? `Initial balance (${formatDate(preview.previousCutoffDate)})` : `Previous statement balance (cutoff ${formatDate(preview.previousCutoffDate)})`) : 'Previous statement balance';
+    const previousLabel = preview ? (preview.opensFromInitialBalance ? `Starting balance (${formatDate(preview.previousCutoffDate)})` : `Previous SOA balance (cutoff ${formatDate(preview.previousCutoffDate)})`) : 'Previous statement balance';
 
     return (
         <Dialog visible={visible} header={editing ? 'Edit statement (SOA)' : 'Record new statement (SOA)'} modal footer={footer} onHide={onHide} className="p-fluid" style={{ width: '44rem' }} breakpoints={{ '700px': '95vw' }}>
@@ -260,51 +246,31 @@ const StatementDialog = ({ visible, cards, statementId, creditCardId, onHide, on
                     </div>
 
                     <div className="field col-12 md:col-6">
-                        <label htmlFor="statement-period-start">
-                            Statement period start<span className="text-red-400 ml-1">*</span>
-                        </label>
-                        <Calendar
-                            inputId="statement-period-start"
-                            value={form.periodStartDate}
-                            onChange={(e) => set({ periodStartDate: (e.value as Date) ?? null })}
-                            dateFormat="M d, yy"
-                            showIcon
-                            className={errorFor('periodStartDate') ? 'p-invalid' : undefined}
-                        />
-                        {errorFor('periodStartDate') && <small className="p-error">{errorFor('periodStartDate')}</small>}
-                    </div>
-                    <div className="field col-12 md:col-6">
-                        <label htmlFor="statement-period-end">
-                            Statement period end (cutoff)<span className="text-red-400 ml-1">*</span>
-                        </label>
-                        <Calendar
-                            inputId="statement-period-end"
-                            value={form.periodEndDate}
-                            onChange={(e) => set({ periodEndDate: (e.value as Date) ?? null })}
-                            dateFormat="M d, yy"
-                            showIcon
-                            className={errorFor('periodEndDate') ? 'p-invalid' : undefined}
-                        />
-                        {errorFor('periodEndDate') && <small className="p-error">{errorFor('periodEndDate')}</small>}
-                    </div>
-                    <div className="field col-12 md:col-6">
                         <label htmlFor="statement-date">
-                            Statement date<span className="text-red-400 ml-1">*</span>
+                            SOA date (cutoff)<span className="text-red-400 ml-1">*</span>
                         </label>
                         <Calendar
                             inputId="statement-date"
-                            value={form.statementDate}
-                            onChange={(e) => set({ statementDate: (e.value as Date) ?? null })}
+                            value={form.periodEndDate}
+                            onChange={(e) => set({ periodEndDate: (e.value as Date) ?? null })}
                             dateFormat="M d, yy"
                             maxDate={today()}
                             showIcon
-                            className={errorFor('statementDate') ? 'p-invalid' : undefined}
+                            className={errorFor('periodEndDate') ? 'p-invalid' : undefined}
                         />
-                        {errorFor('statementDate') && <small className="p-error">{errorFor('statementDate')}</small>}
+                        {errorFor('periodEndDate') ? (
+                            <small className="p-error">{errorFor('periodEndDate')}</small>
+                        ) : form.periodEndDate ? (
+                            <small className="text-color-secondary">
+                                {formatSoaMonth(toApiDate(form.periodEndDate))}
+                                {preview && <> · covers {formatPeriod(preview.periodStartDate, toApiDate(form.periodEndDate))}</>}
+                                {preview?.dueDate && <> · due {formatDate(preview.dueDate)}</>}
+                            </small>
+                        ) : null}
                     </div>
                     <div className="field col-12 md:col-6">
                         <label htmlFor="statement-closing">
-                            Closing balance (₱)<span className="text-red-400 ml-1">*</span>
+                            SOA balance (₱)<span className="text-red-400 ml-1">*</span>
                         </label>
                         <InputNumber
                             inputId="statement-closing"
@@ -315,15 +281,15 @@ const StatementDialog = ({ visible, cards, statementId, creditCardId, onHide, on
                             mode="decimal"
                             minFractionDigits={2}
                             maxFractionDigits={2}
-                            placeholder="Total balance on the SOA"
+                            placeholder="Total amount on this SOA"
                             className={errorFor('closingBalance') ? 'p-invalid' : undefined}
                         />
                         {errorFor('closingBalance') && <small className="p-error">{errorFor('closingBalance')}</small>}
                     </div>
                     <div className="field col-12">
-                        <label htmlFor="statement-opening">Opening balance</label>
+                        <label htmlFor="statement-opening">Previous SOA balance</label>
                         <InputNumber inputId="statement-opening" value={preview?.previousBalance ?? null} mode="decimal" minFractionDigits={2} maxFractionDigits={2} disabled placeholder="Filled in from the previous statement" />
-                        <small className="text-color-secondary">Always the previous statement&apos;s closing balance (or the card&apos;s initial balance).</small>
+                        <small className="text-color-secondary">Always the previous SOA&apos;s balance (or the card&apos;s starting balance). Payments for the previous SOA are subtracted from it below; don&apos;t enter them here.</small>
                     </div>
 
                     <div className="col-12">
@@ -362,7 +328,7 @@ const StatementDialog = ({ visible, cards, statementId, creditCardId, onHide, on
                                 {previewing && <i className="pi pi-spin pi-spinner text-color-secondary" aria-label="Calculating" />}
                             </div>
                             {!preview ? (
-                                <div className="text-color-secondary text-sm">Choose a card and the statement period to see the calculation.</div>
+                                <div className="text-color-secondary text-sm">Choose a card and the SOA date to see the calculation.</div>
                             ) : (
                                 <>
                                     <div className="statement-preview-section">Bank SOA</div>
@@ -371,7 +337,7 @@ const StatementDialog = ({ visible, cards, statementId, creditCardId, onHide, on
                                         <span>{formatPeso(preview.previousBalance)}</span>
                                     </div>
                                     <div className="statement-preview-row">
-                                        <span>New statement balance</span>
+                                        <span>This SOA&apos;s balance</span>
                                         <span>{formatPeso(preview.newBalance)}</span>
                                     </div>
                                     <div className="statement-preview-row statement-preview-total">
@@ -392,7 +358,7 @@ const StatementDialog = ({ visible, cards, statementId, creditCardId, onHide, on
                                     </div>
                                     <div className="statement-preview-row">
                                         <span>
-                                            Payments made ({preview.paymentCount} payment{preview.paymentCount === 1 ? '' : 's'})
+                                            Payments received since the previous cutoff ({preview.paymentCount})
                                         </span>
                                         <span className="debt-down">−{formatPeso(preview.paymentsSincePrevious)}</span>
                                     </div>

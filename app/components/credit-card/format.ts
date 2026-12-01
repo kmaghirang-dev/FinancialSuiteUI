@@ -38,6 +38,9 @@ export const formatPeriod = (start: string, end: string) => {
     return `${startText} – ${formatDate(end)}`;
 };
 
+// An SOA is named after the month it was issued: statement date 2026-10-20 → "Oct 2026 SOA".
+export const formatSoaMonth = (statementDate: string) => `${parseApiDate(statementDate).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })} SOA`;
+
 // "2026-10" → "Oct 2026"
 export const formatMonth = (month: string) => {
     const [year, monthNumber] = month.split('-').map(Number);

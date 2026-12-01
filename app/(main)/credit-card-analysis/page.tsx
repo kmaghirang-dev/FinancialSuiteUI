@@ -55,6 +55,7 @@ const MonthlyAnalysisPage = () => {
                 <Column footer={formatPeso(s.estimatedNetActivity)} footerStyle={{ textAlign: 'right' }} />
                 <Column footer={s.installmentConversions > 0 ? `${formatPeso(s.installmentConversions)} converted` : ''} footerStyle={{ textAlign: 'right' }} />
                 <Column footer="" />
+                <Column footer="" />
                 <Column footer={<span className={movementClass(s.netDebtMovement)}>{formatSignedPeso(s.netDebtMovement)}</span>} footerStyle={{ textAlign: 'right' }} />
                 <Column footer={<span className={movementClass(s.adjustedDebtMovement)}>{formatSignedPeso(s.adjustedDebtMovement)}</span>} footerStyle={{ textAlign: 'right' }} />
                 <Column footer="" />
