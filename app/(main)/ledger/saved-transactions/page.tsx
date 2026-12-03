@@ -10,6 +10,7 @@ import ConfirmDialog from '@/app/components/ConfirmDialog';
 import PageHeader from '@/app/components/PageHeader';
 import { formatPeso } from '@/app/components/credit-card/format';
 import SavedTransactionDialog from '@/app/components/ledger/SavedTransactionDialog';
+import { ordinal } from '@/app/components/ledger/ledgerFormat';
 import { LedgerOptions, SavedTransaction, TYPE_LABEL, TransactionType, ledgerService, savedTransactionService } from '@/app/services/ledger.service';
 import { useToast } from '@/layout/context/toastcontext';
 
@@ -123,6 +124,7 @@ const SavedTransactionsPage = () => {
                     <Column header="Type" body={(row: SavedTransaction) => <Tag value={TYPE_LABEL[row.transactionType]} className={row.transactionType === 'Income' ? 'ledger-tag-income' : 'ledger-tag-expense'} rounded />} />
                     <Column header="Category" body={categoryCell} />
                     <Column header="Payment method" body={(row: SavedTransaction) => row.paymentMethodName || <span className="text-color-secondary">Any</span>} />
+                    <Column header="Due" className="white-space-nowrap" body={(row: SavedTransaction) => (row.dueDay ? `Every ${ordinal(row.dueDay)}` : <span className="text-color-secondary">—</span>)} />
                     <Column
                         header="Amount"
                         align="right"

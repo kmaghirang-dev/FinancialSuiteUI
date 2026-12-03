@@ -12,7 +12,7 @@ import { CurrentCategory, isSelectableCategory, refineCategory, typeCategoryFiel
 const buildSchema = (options: LedgerOptions, current?: CurrentCategory) =>
     z
         .object({
-            // Only fills the form; never sent.
+            // Fills the form; sent when adding so the row stays linked to it.
             savedTransactionId: z.string().nullable(),
             transactionType: z.enum(['Income', 'Expense'], { required_error: 'Type is required', invalid_type_error: 'Type is required' }),
             transactionCategoryId: z.string().nullable(),
@@ -36,6 +36,8 @@ interface Props {
     // Set to edit an existing transaction instead of adding a new one.
     transaction: LedgerTransaction | null;
     defaultType?: TransactionType;
+    // Adding only: start from this saved transaction on this date (e.g. from the pending reminder).
+    prefill?: { saved: SavedTransaction; date: Date };
     onHide: () => void;
     onSaved: () => void;
 }
@@ -61,7 +63,7 @@ const fillFromSaved = (options: LedgerOptions, saved: SavedTransaction | undefin
     return patch;
 };
 
-const TransactionDialog = ({ visible, options, schedules, savedTransactions = [], transaction, defaultType = 'Expense', onHide, onSaved }: Props) => {
+const TransactionDialog = ({ visible, options, schedules, savedTransactions = [], transaction, defaultType = 'Expense', prefill, onHide, onSaved }: Props) => {
     const { showSuccess, showError } = useToast();
     const [saving, setSaving] = useState(false);
     const current = useMemo<CurrentCategory | undefined>(
@@ -113,35 +115,38 @@ const TransactionDialog = ({ visible, options, schedules, savedTransactions = []
         ];
     }, [options, schedules, savedTransactions, transaction, current]);
 
-    const values = useMemo<TransactionForm>(
-        () =>
-            transaction
-                ? {
-                      savedTransactionId: null,
-                      transactionType: transaction.transactionType,
-                      transactionCategoryId: transaction.transactionCategoryId,
-                      paymentMethodId: transaction.paymentMethodId,
-                      transactionDate: parseApiDate(transaction.transactionDate),
-                      amount: transaction.amount,
-                      description: transaction.description,
-                      scheduledPaymentId: transaction.scheduledPaymentId,
-                      externalReference: transaction.externalReference ?? '',
-                      remarks: transaction.remarks ?? ''
-                  }
-                : {
-                      savedTransactionId: null,
-                      transactionType: defaultType,
-                      transactionCategoryId: null,
-                      paymentMethodId: '',
-                      transactionDate: today(),
-                      amount: null as unknown as number,
-                      description: '',
-                      scheduledPaymentId: null,
-                      externalReference: '',
-                      remarks: ''
-                  },
-        [transaction, defaultType, visible] // eslint-disable-line react-hooks/exhaustive-deps
-    );
+    const values = useMemo<TransactionForm>(() => {
+        const blank: TransactionForm = {
+            savedTransactionId: null,
+            transactionType: defaultType,
+            transactionCategoryId: null,
+            paymentMethodId: '',
+            transactionDate: today(),
+            amount: null as unknown as number,
+            description: '',
+            scheduledPaymentId: null,
+            externalReference: '',
+            remarks: ''
+        };
+        if (!transaction && prefill) {
+            const start = { ...blank, transactionType: prefill.saved.transactionType };
+            return { ...start, ...fillFromSaved(options, prefill.saved, start), savedTransactionId: prefill.saved.savedTransactionId, transactionDate: prefill.date } as TransactionForm;
+        }
+        return transaction
+            ? {
+                  savedTransactionId: null,
+                  transactionType: transaction.transactionType,
+                  transactionCategoryId: transaction.transactionCategoryId,
+                  paymentMethodId: transaction.paymentMethodId,
+                  transactionDate: parseApiDate(transaction.transactionDate),
+                  amount: transaction.amount,
+                  description: transaction.description,
+                  scheduledPaymentId: transaction.scheduledPaymentId,
+                  externalReference: transaction.externalReference ?? '',
+                  remarks: transaction.remarks ?? ''
+              }
+            : blank;
+    }, [transaction, defaultType, prefill, visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const save = async (form: TransactionForm) => {
         setSaving(true);
@@ -154,6 +159,7 @@ const TransactionDialog = ({ visible, options, schedules, savedTransactions = []
                 transactionCategoryId: form.transactionCategoryId!,
                 paymentMethodId: form.paymentMethodId,
                 scheduledPaymentId: form.scheduledPaymentId,
+                ...(transaction ? {} : { savedTransactionId: form.savedTransactionId }),
                 externalReference: form.externalReference || null,
                 remarks: form.remarks || null
             };

@@ -130,3 +130,10 @@ export const percentChange = (current: number, previous: number) => (previous ==
 
 // "Food & Dining › Fast Food", or just the category when there is no subcategory.
 export const categoryLabel = (category: string, subcategory: string) => (subcategory ? `${category} › ${subcategory}` : category);
+
+// 1st, 2nd, 3rd, 4th ... 31st.
+export const ordinal = (n: number) => {
+    const tens = n % 100;
+    const suffix = tens >= 11 && tens <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
+    return `${n}${suffix}`;
+};

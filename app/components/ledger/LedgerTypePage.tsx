@@ -17,6 +17,7 @@ import { LEDGER_PAGE_SIZES, LedgerOptions, LedgerReport, LedgerTransaction, Save
 import { useToast } from '@/layout/context/toastcontext';
 import BreakdownTable from './BreakdownTable';
 import InstallmentMonthDialog, { InstallmentMonthRef } from './InstallmentMonthDialog';
+import PendingSavedReminder from './PendingSavedReminder';
 import TransactionDialog from './TransactionDialog';
 import { categoryLabel, monthName, percentChange, toTreeNodes } from './ledgerFormat';
 
@@ -44,8 +45,8 @@ interface Props {
     type: TransactionType;
 }
 
-// Money In and Money Out share this page: Year/Month filters (current month by default) drive the total, the pie
-// chart by category, the breakdowns and the records, so all of them always show the same period.
+// Money In and Money Out share this page: Year/Month filters (current month by default) drive the total, the records,
+// the pie chart by category and the breakdowns, so all of them always show the same period.
 const LedgerTypePage = ({ type }: Props) => {
     const router = useRouter();
     const { showSuccess, showError } = useToast();
@@ -59,7 +60,9 @@ const LedgerTypePage = ({ type }: Props) => {
     const [options, setOptions] = useState<LedgerOptions | null>(null);
     const [schedules, setSchedules] = useState<ScheduledPayment[]>([]);
     const [savedTransactions, setSavedTransactions] = useState<SavedTransaction[]>([]);
-    const [dialog, setDialog] = useState<{ transaction: LedgerTransaction | null } | null>(null);
+    const [dialog, setDialog] = useState<{ transaction: LedgerTransaction | null; prefill?: { saved: SavedTransaction; date: Date } } | null>(null);
+    // Bumped after every change so the pending reminder is read again.
+    const [changes, setChanges] = useState(0);
     const [editingMonth, setEditingMonth] = useState<InstallmentMonthRef | null>(null);
     const [deleting, setDeleting] = useState<LedgerTransaction | null>(null);
     const [deleteBusy, setDeleteBusy] = useState(false);
@@ -89,6 +92,7 @@ const LedgerTypePage = ({ type }: Props) => {
     const reload = () => {
         data.reload();
         loadReport();
+        setChanges((n) => n + 1);
     };
 
     const confirmDelete = async () => {
@@ -173,6 +177,9 @@ const LedgerTypePage = ({ type }: Props) => {
                     <>
                         <Dropdown value={year} options={YEARS} onChange={(e) => setYear(e.value)} aria-label="Year" />
                         <Dropdown value={month} options={MONTHS} onChange={(e) => setMonth(e.value)} aria-label="Month" />
+                        {month > 0 && (
+                            <PendingSavedReminder year={year} month={month} type={type} refreshKey={changes} onAdd={(saved, date) => options && setDialog({ transaction: null, prefill: { saved, date } })} />
+                        )}
                         <Button label={`Add ${label}`} icon="pi pi-plus" disabled={!options} onClick={() => setDialog({ transaction: null })} />
                     </>
                 }
@@ -188,24 +195,6 @@ const LedgerTypePage = ({ type }: Props) => {
                 />
                 <SummaryCard label="From recurring" icon="pi pi-sync" value={formatPeso(recurring)} hint={`${formatPeso(total - recurring)} one-time`} />
                 <SummaryCard label={income ? 'Largest source' : 'Largest category'} icon="pi pi-chart-pie" value={top ? top.name : '—'} hint={top ? `${formatPeso(top.amount)} · ${((top.amount / (total || 1)) * 100).toFixed(1)}% of ${periodLabel}` : `Nothing recorded for ${periodLabel}`} />
-            </div>
-
-            <div className="grid mt-3">
-                <div className="col-12 xl:col-6">
-                    <div className="card h-full mb-0">
-                        <PieChart
-                            title={`${label} by category · ${periodLabel}`}
-                            slices={byCategory.map((c) => ({ key: c.id, label: c.name, value: c.amount }))}
-                            format={formatPeso}
-                            centerLabel="Total"
-                            emptyMessage={`No ${label.toLowerCase()} recorded for ${periodLabel}.`}
-                        />
-                    </div>
-                </div>
-                <div className="col-12 xl:col-6 flex flex-column gap-3">
-                    <BreakdownTable title="By subcategory" rows={byDetail} emptyMessage="Nothing in this period." showCategory limit={6} barClassName={income ? 'ledger-share-income' : 'ledger-share-expense'} />
-                    <BreakdownTable title={income ? 'Received through' : 'By payment method'} rows={byMethod} emptyMessage="Nothing in this period." barClassName={income ? 'ledger-share-income' : 'ledger-share-expense'} />
-                </div>
             </div>
 
             <div className="card mt-3">
@@ -272,8 +261,26 @@ const LedgerTypePage = ({ type }: Props) => {
                 </p>
             </div>
 
+            <div className="grid mt-3">
+                <div className="col-12 xl:col-6">
+                    <div className="card h-full mb-0">
+                        <PieChart
+                            title={`${label} by category · ${periodLabel}`}
+                            slices={byCategory.map((c) => ({ key: c.id, label: c.name, value: c.amount }))}
+                            format={formatPeso}
+                            centerLabel="Total"
+                            emptyMessage={`No ${label.toLowerCase()} recorded for ${periodLabel}.`}
+                        />
+                    </div>
+                </div>
+                <div className="col-12 xl:col-6 flex flex-column gap-3">
+                    <BreakdownTable title="By subcategory" rows={byDetail} emptyMessage="Nothing in this period." showCategory limit={6} barClassName={income ? 'ledger-share-income' : 'ledger-share-expense'} />
+                    <BreakdownTable title={income ? 'Received through' : 'By payment method'} rows={byMethod} emptyMessage="Nothing in this period." barClassName={income ? 'ledger-share-income' : 'ledger-share-expense'} />
+                </div>
+            </div>
+
             {editingMonth && <InstallmentMonthDialog month={editingMonth} onHide={() => setEditingMonth(null)} onSaved={reload} />}
-            {options && dialog && <TransactionDialog visible options={options} schedules={schedules} savedTransactions={savedTransactions} transaction={dialog.transaction} defaultType={type} onHide={() => setDialog(null)} onSaved={reload} />}
+            {options && dialog && <TransactionDialog visible options={options} schedules={schedules} savedTransactions={savedTransactions} transaction={dialog.transaction} prefill={dialog.prefill} defaultType={type} onHide={() => setDialog(null)} onSaved={reload} />}
 
             <ConfirmDialog
                 visible={!!deleting}

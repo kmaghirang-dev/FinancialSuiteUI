@@ -59,6 +59,8 @@ export interface LedgerTransactionRequest {
     transactionCategoryId: string;
     paymentMethodId: string;
     scheduledPaymentId?: string | null;
+    // Create only: the saved transaction the form was filled from.
+    savedTransactionId?: string | null;
     externalReference?: string | null;
     remarks?: string | null;
 }
@@ -214,8 +216,17 @@ export interface SavedTransaction {
     categoryIsActive: boolean;
     paymentMethodId: string | null;
     paymentMethodName: string;
+    // Day of the month it is due (1-31); null when not expected every month.
+    dueDay: number | null;
     remarks: string;
     isActive: boolean;
+}
+
+// A saved transaction with a due day not recorded yet in the month asked for.
+export interface PendingSavedTransaction {
+    savedTransaction: SavedTransaction;
+    dueDate: string;
+    isOverdue: boolean;
 }
 
 export interface SavedTransactionRequest {
@@ -225,6 +236,7 @@ export interface SavedTransactionRequest {
     amount?: number | null;
     transactionCategoryId: string;
     paymentMethodId?: string | null;
+    dueDay?: number | null;
     remarks?: string | null;
 }
 
@@ -331,6 +343,7 @@ export const scheduledPaymentService = {
 export const savedTransactionService = {
     // Active only, for the Money In / Money Out form; all for the Saved Transactions page.
     getAll: (activeOnly = false) => apiClient<SavedTransaction[]>(activeOnly ? 'saved-transactions?isActive=true' : 'saved-transactions'),
+    getPending: (year: number, month: number, transactionType: TransactionType) => apiClient<PendingSavedTransaction[]>(`saved-transactions/pending?year=${year}&month=${month}&transactionType=${transactionType}`),
     create: (data: SavedTransactionRequest) => apiClient<void>('saved-transactions', { method: 'POST', body: JSON.stringify(data) }),
     update: (id: string, data: SavedTransactionRequest) => apiClient<void>(`saved-transactions/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
     setActive: (id: string, isActive: boolean) => apiClient<void>(`saved-transactions/toggle/${id}`, { method: 'PATCH', body: JSON.stringify({ isActive }) }),
