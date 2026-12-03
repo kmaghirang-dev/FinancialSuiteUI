@@ -34,8 +34,6 @@ export interface DropDownDetailRequest {
 
 // Category values from the API's DropDownCategoryValues.
 export const DROPDOWN_CATEGORIES = {
-    mediaType: 'MediaType',
-    mediaStatus: 'MediaStatus',
     loanType: 'LoanType',
     paymentMethod: 'PaymentMethod'
 };

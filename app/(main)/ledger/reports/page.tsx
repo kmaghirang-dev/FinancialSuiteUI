@@ -25,10 +25,10 @@ const SummaryCard = ({ label, icon, value, hint, tone = 'neutral' }: { label: st
     </div>
 );
 
-// "12.5% more than Oct 2026" / "No data for Oct 2026"
+// "12.5% more than Oct 2026"; nothing at all while the previous period has no data (e.g. the ledger's first month).
 const comparison = (current: number, previous: number, previousLabel: string) => {
     const change = percentChange(current, previous);
-    if (change === null) return current === 0 ? `Nothing in ${previousLabel} either` : `Nothing in ${previousLabel}`;
+    if (change === null) return undefined;
     if (Math.abs(change) < 0.05) return `Same as ${previousLabel}`;
     return `${Math.abs(change).toFixed(1)}% ${change > 0 ? 'more' : 'less'} than ${previousLabel} (${formatPeso(previous)})`;
 };

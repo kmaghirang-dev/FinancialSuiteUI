@@ -4,6 +4,7 @@ import { Button } from 'primereact/button';
 import { Column } from 'primereact/column';
 import { DataTable, DataTableStateEvent } from 'primereact/datatable';
 import { Dropdown } from 'primereact/dropdown';
+import { TreeSelect } from 'primereact/treeselect';
 import { InputText } from 'primereact/inputtext';
 import { Tag } from 'primereact/tag';
 import { useRouter } from 'next/navigation';
@@ -12,11 +13,12 @@ import PageHeader from '@/app/components/PageHeader';
 import PieChart from '@/app/components/PieChart';
 import { formatDate, formatPeso, toApiDate } from '@/app/components/credit-card/format';
 import { usePagedData } from '@/app/hooks/usePagedData';
-import { LEDGER_PAGE_SIZES, LedgerOptions, LedgerReport, LedgerTransaction, ScheduledPayment, TYPE_LABEL, TransactionType, categoriesFor, ledgerService, scheduledPaymentService } from '@/app/services/ledger.service';
+import { LEDGER_PAGE_SIZES, LedgerOptions, LedgerReport, LedgerTransaction, SavedTransaction, ScheduledPayment, TYPE_LABEL, TransactionType, categoriesFor, ledgerService, savedTransactionService, scheduledPaymentService } from '@/app/services/ledger.service';
 import { useToast } from '@/layout/context/toastcontext';
 import BreakdownTable from './BreakdownTable';
+import InstallmentMonthDialog, { InstallmentMonthRef } from './InstallmentMonthDialog';
 import TransactionDialog from './TransactionDialog';
-import { categoryLabel, monthName, percentChange } from './ledgerFormat';
+import { categoryLabel, monthName, percentChange, toTreeNodes } from './ledgerFormat';
 
 const CURRENT_YEAR = new Date().getFullYear();
 const YEARS = Array.from({ length: 8 }, (_, i) => CURRENT_YEAR + 1 - i).map((y) => ({ label: String(y), value: y }));
@@ -56,15 +58,18 @@ const LedgerTypePage = ({ type }: Props) => {
     const [report, setReport] = useState<LedgerReport | null>(null);
     const [options, setOptions] = useState<LedgerOptions | null>(null);
     const [schedules, setSchedules] = useState<ScheduledPayment[]>([]);
+    const [savedTransactions, setSavedTransactions] = useState<SavedTransaction[]>([]);
     const [dialog, setDialog] = useState<{ transaction: LedgerTransaction | null } | null>(null);
+    const [editingMonth, setEditingMonth] = useState<InstallmentMonthRef | null>(null);
     const [deleting, setDeleting] = useState<LedgerTransaction | null>(null);
     const [deleteBusy, setDeleteBusy] = useState(false);
 
     useEffect(() => {
-        Promise.all([ledgerService.getOptions(), scheduledPaymentService.getAll()])
-            .then(([o, s]) => {
+        Promise.all([ledgerService.getOptions(), scheduledPaymentService.getAll(), savedTransactionService.getAll(true)])
+            .then(([o, s, t]) => {
                 setOptions(o);
                 setSchedules(s);
+                setSavedTransactions(t);
             })
             .catch(showError);
     }, [showError]);
@@ -127,6 +132,30 @@ const LedgerTypePage = ({ type }: Props) => {
             <div className="flex gap-1 justify-content-end">
                 <Button icon="pi pi-external-link" rounded text aria-label={`Open ${row.loanName} in the Loan Tracker`} tooltip="Open in Loan Tracker" tooltipOptions={{ position: 'top' }} onClick={() => router.push(`/loans/${row.loanId}`)} />
             </div>
+        ) : row.ledgerInstallmentId ? (
+            // One month of an installment: its amount is changed here (this month, it and later months, or all);
+            // everything else from the installment.
+            <div className="flex gap-1 justify-content-end">
+                <Button
+                    icon="pi pi-pencil"
+                    rounded
+                    text
+                    aria-label={`Edit month ${row.installmentNumber} of ${row.description}`}
+                    tooltip="Edit this month's amount"
+                    tooltipOptions={{ position: 'top' }}
+                    onClick={() =>
+                        setEditingMonth({
+                            ledgerInstallmentId: row.ledgerInstallmentId!,
+                            name: row.description,
+                            installmentNumber: row.installmentNumber!,
+                            termMonths: row.installmentTermMonths!,
+                            amount: row.amount,
+                            remarks: row.remarks
+                        })
+                    }
+                />
+                <Button icon="pi pi-external-link" rounded text aria-label={`Open the ${row.description} installment`} tooltip="Open installment" tooltipOptions={{ position: 'top' }} onClick={() => router.push(`/ledger/installments?id=${row.ledgerInstallmentId}`)} />
+            </div>
         ) : (
         <div className="flex gap-1 justify-content-end">
             <Button icon="pi pi-pencil" rounded text aria-label={`Edit ${row.description}`} disabled={!options} onClick={() => setDialog({ transaction: row })} />
@@ -154,7 +183,7 @@ const LedgerTypePage = ({ type }: Props) => {
                     label={`Total ${label}`}
                     icon={income ? 'pi pi-arrow-down-left' : 'pi pi-arrow-up-right'}
                     value={formatPeso(total)}
-                    hint={change === null ? `${periodLabel} · nothing in ${previousLabel}` : `${periodLabel} · ${Math.abs(change).toFixed(1)}% ${change >= 0 ? 'more' : 'less'} than ${previousLabel}`}
+                    hint={change === null ? periodLabel : `${periodLabel} · ${Math.abs(change).toFixed(1)}% ${change >= 0 ? 'more' : 'less'} than ${previousLabel}`}
                     tone={total > 0 ? (income ? 'down' : 'up') : 'neutral'}
                 />
                 <SummaryCard label="From recurring" icon="pi pi-sync" value={formatPeso(recurring)} hint={`${formatPeso(total - recurring)} one-time`} />
@@ -185,14 +214,16 @@ const LedgerTypePage = ({ type }: Props) => {
                         <i className="pi pi-search" />
                         <InputText value={data.search} onChange={(e) => data.setSearch(e.target.value)} placeholder="Search description, remarks, reference" className="w-full" aria-label="Search" />
                     </span>
-                    <Dropdown
+                    <TreeSelect
                         value={categoryId}
-                        options={options ? categoriesFor(options, type).map((c) => ({ label: c.name, value: c.categoryId })) : []}
-                        onChange={(e) => setCategoryId(e.value ?? null)}
+                        options={options ? toTreeNodes(categoriesFor(options, type), false) : []}
+                        onChange={(e) => setCategoryId((e.value as string | null) ?? null)}
+                        selectionMode="single"
                         placeholder="All categories"
                         showClear
                         filter
                         aria-label="Category"
+                        className="ledger-category-filter"
                     />
                 </div>
 
@@ -221,7 +252,18 @@ const LedgerTypePage = ({ type }: Props) => {
                     <Column field="description" header="Description" sortable body={descriptionCell} />
                     <Column header="Category" body={(row: LedgerTransaction) => categoryLabel(row.categoryName, row.categoryDetailName)} />
                     <Column field="paymentMethodName" header="Payment method" />
-                    <Column header="" body={(row: LedgerTransaction) => (row.source === 'Recurring' ? <Tag value="Recurring" className="ledger-tag-recurring" rounded /> : row.source === 'Loan' ? <Tag value="Loan" className="ledger-tag-loan" rounded /> : null)} />
+                    <Column
+                        header=""
+                        body={(row: LedgerTransaction) =>
+                            row.source === 'Recurring' ? (
+                                <Tag value="Recurring" className="ledger-tag-recurring" rounded />
+                            ) : row.source === 'Loan' ? (
+                                <Tag value="Loan" className="ledger-tag-loan" rounded />
+                            ) : row.source === 'Installment' ? (
+                                <Tag value={`Installment · ${row.installmentNumber} of ${row.installmentTermMonths}`} className="ledger-tag-installment" rounded />
+                            ) : null
+                        }
+                    />
                     <Column field="amount" header="Amount" sortable align="right" alignHeader="right" className="white-space-nowrap" body={amountCell} />
                     <Column header="Actions" alignHeader="right" body={actionsCell} style={{ width: '1%' }} className="white-space-nowrap" />
                 </DataTable>
@@ -230,7 +272,8 @@ const LedgerTypePage = ({ type }: Props) => {
                 </p>
             </div>
 
-            {options && dialog && <TransactionDialog visible options={options} schedules={schedules} transaction={dialog.transaction} defaultType={type} onHide={() => setDialog(null)} onSaved={reload} />}
+            {editingMonth && <InstallmentMonthDialog month={editingMonth} onHide={() => setEditingMonth(null)} onSaved={reload} />}
+            {options && dialog && <TransactionDialog visible options={options} schedules={schedules} savedTransactions={savedTransactions} transaction={dialog.transaction} defaultType={type} onHide={() => setDialog(null)} onSaved={reload} />}
 
             <ConfirmDialog
                 visible={!!deleting}

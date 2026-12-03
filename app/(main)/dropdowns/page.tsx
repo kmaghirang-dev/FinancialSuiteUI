@@ -28,7 +28,7 @@ const columns: CrudColumn<DropDownCategory>[] = [
 const DropDownCategoriesPage = () => (
     <CrudPage
         title="Dropdown Lists"
-        description="Lookup values used across the app (media categories, statuses, seasons…). Listing requires the SuperAdmin role and a date of birth of age 20+ (set it in My Profile, then sign in again)."
+        description="Lookup values used across the app (payment methods, loan types…). Ledger categories are managed in Personal Ledger › Categories. Listing requires the SuperAdmin role and a date of birth of age 20+ (set it in My Profile, then sign in again)."
         icon="pi pi-list"
         entityName="Category"
         service={dropDownCategoryService}

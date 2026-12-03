@@ -4,17 +4,18 @@ import { z } from 'zod';
 import EntityFormDialog from '@/app/components/crud/EntityFormDialog';
 import { FormFieldConfig } from '@/app/components/crud/FormField';
 import { parseApiDate, toApiDate, today } from '@/app/components/credit-card/format';
-import { LedgerOptions, LedgerTransaction, ScheduledPayment, TYPE_LABEL, TransactionType, ledgerService } from '@/app/services/ledger.service';
+import { LedgerOptions, LedgerTransaction, SavedTransaction, ScheduledPayment, TYPE_LABEL, TransactionType, ledgerService, paymentMethodsFor } from '@/app/services/ledger.service';
 import { useToast } from '@/layout/context/toastcontext';
-import { refineCategory, typeCategoryFields } from './ledgerFormat';
+import { CurrentCategory, isSelectableCategory, refineCategory, typeCategoryFields } from './ledgerFormat';
 
 // Mirrors LedgerTransactionFieldsValidator.
-const buildSchema = (options: LedgerOptions) =>
+const buildSchema = (options: LedgerOptions, current?: CurrentCategory) =>
     z
         .object({
+            // Only fills the form; never sent.
+            savedTransactionId: z.string().nullable(),
             transactionType: z.enum(['Income', 'Expense'], { required_error: 'Type is required', invalid_type_error: 'Type is required' }),
-            categoryId: z.string().nullable(),
-            categoryDetailId: z.string().nullable(),
+            transactionCategoryId: z.string().nullable(),
             paymentMethodId: z.string({ invalid_type_error: 'Payment method is required', required_error: 'Payment method is required' }).min(1, 'Payment method is required'),
             transactionDate: z.date({ invalid_type_error: 'Date is required', required_error: 'Date is required' }),
             amount: z.number({ invalid_type_error: 'Amount is required' }).gt(0, 'Amount must be greater than 0').max(999_999_999_999.99, 'Amount is too large'),
@@ -23,13 +24,15 @@ const buildSchema = (options: LedgerOptions) =>
             externalReference: z.string().max(100, 'Reference must be at most 100 characters'),
             remarks: z.string().max(1000, 'Remarks must be at most 1000 characters')
         })
-        .superRefine(refineCategory(options));
+        .superRefine(refineCategory(options, current));
 type TransactionForm = z.infer<ReturnType<typeof buildSchema>>;
 
 interface Props {
     visible: boolean;
     options: LedgerOptions;
     schedules: ScheduledPayment[];
+    // Active saved transactions; offered when adding.
+    savedTransactions?: SavedTransaction[];
     // Set to edit an existing transaction instead of adding a new one.
     transaction: LedgerTransaction | null;
     defaultType?: TransactionType;
@@ -37,39 +40,86 @@ interface Props {
     onSaved: () => void;
 }
 
-const TransactionDialog = ({ visible, options, schedules, transaction, defaultType = 'Expense', onHide, onSaved }: Props) => {
+// Values a saved transaction fills in. Anything no longer valid for its type (a deactivated category or payment
+// method) is left as it is, so the form never holds a value the API would reject.
+const fillFromSaved = (options: LedgerOptions, saved: SavedTransaction | undefined, values: Record<string, any>) => {
+    if (!saved) return null;
+    const type = saved.transactionType;
+    const patch: Record<string, unknown> = {
+        transactionType: type,
+        description: saved.description || saved.name,
+        remarks: saved.remarks ?? ''
+    };
+    if (type !== values.transactionType) {
+        patch.transactionCategoryId = null;
+        patch.paymentMethodId = '';
+        patch.scheduledPaymentId = null;
+    }
+    if (saved.amount != null) patch.amount = saved.amount;
+    if (isSelectableCategory(options, type, saved.transactionCategoryId)) patch.transactionCategoryId = saved.transactionCategoryId;
+    if (saved.paymentMethodId && paymentMethodsFor(options, type).some((m) => m.id === saved.paymentMethodId)) patch.paymentMethodId = saved.paymentMethodId;
+    return patch;
+};
+
+const TransactionDialog = ({ visible, options, schedules, savedTransactions = [], transaction, defaultType = 'Expense', onHide, onSaved }: Props) => {
     const { showSuccess, showError } = useToast();
     const [saving, setSaving] = useState(false);
-    const schema = useMemo(() => buildSchema(options), [options]);
+    const current = useMemo<CurrentCategory | undefined>(
+        () => (transaction ? { id: transaction.transactionCategoryId, path: transaction.categoryPath, type: transaction.transactionType } : undefined),
+        [transaction]
+    );
+    const schema = useMemo(() => buildSchema(options, current), [options, current]);
 
-    const fields = useMemo<FormFieldConfig[]>(
-        () => [
-            ...typeCategoryFields(options),
-            { name: 'transactionDate', label: 'Date', type: 'date', required: true, half: true },
-            { name: 'amount', label: 'Amount (₱)', type: 'decimal', required: true, min: 0, half: true },
+    // Rows: [Saved transaction] / Type · Date · Amount / Category · Payment method / Description / Recurring · Reference / Remarks.
+    const fields = useMemo<FormFieldConfig[]>(() => {
+        const [typeField, categoryField, paymentMethodField] = typeCategoryFields(options, current);
+        const saved: FormFieldConfig[] =
+            transaction || savedTransactions.length === 0
+                ? []
+                : [
+                      {
+                          name: 'savedTransactionId',
+                          label: 'Saved transaction',
+                          type: 'select',
+                          filter: true,
+                          placeholder: 'Optional: fill the form from a saved transaction',
+                          optionsFor: (v) =>
+                              savedTransactions
+                                  .filter((x) => x.transactionType === v.transactionType)
+                                  .map((x) => ({ label: x.amount != null ? `${x.name} · ₱${x.amount.toLocaleString('en-PH', { minimumFractionDigits: 2 })}` : x.name, value: x.savedTransactionId })),
+                          fillOnChange: (id, values) => fillFromSaved(options, savedTransactions.find((x) => x.savedTransactionId === id), values)
+                      }
+                  ];
+        return [
+            ...saved,
+            typeField,
+            { name: 'transactionDate', label: 'Date', type: 'date', required: true, span: 'third' },
+            { name: 'amount', label: 'Amount (₱)', type: 'decimal', required: true, min: 0, span: 'third' },
+            categoryField,
+            paymentMethodField,
             { name: 'description', label: 'Description', type: 'text', required: true, maxLength: 200, placeholder: 'e.g. SM Supermarket, November salary' },
             {
                 name: 'scheduledPaymentId',
                 label: 'Recurring payment',
                 type: 'select',
                 filter: true,
+                span: 'half',
                 placeholder: 'None: a one-time transaction',
                 optionsFor: (v) => schedules.filter((s) => s.transactionType === v.transactionType).map((s) => ({ label: s.name, value: s.scheduledPaymentId })),
                 resetWhenChanged: ['transactionType']
             },
-            { name: 'externalReference', label: 'Reference', type: 'text', maxLength: 100, half: true, placeholder: 'Optional; must be unique' },
+            { name: 'externalReference', label: 'Reference', type: 'text', maxLength: 100, span: 'half', placeholder: 'Optional; must be unique' },
             { name: 'remarks', label: 'Remarks', type: 'textarea', maxLength: 1000, rows: 2 }
-        ],
-        [options, schedules]
-    );
+        ];
+    }, [options, schedules, savedTransactions, transaction, current]);
 
     const values = useMemo<TransactionForm>(
         () =>
             transaction
                 ? {
+                      savedTransactionId: null,
                       transactionType: transaction.transactionType,
-                      categoryId: transaction.categoryId,
-                      categoryDetailId: transaction.categoryDetailId,
+                      transactionCategoryId: transaction.transactionCategoryId,
                       paymentMethodId: transaction.paymentMethodId,
                       transactionDate: parseApiDate(transaction.transactionDate),
                       amount: transaction.amount,
@@ -79,9 +129,9 @@ const TransactionDialog = ({ visible, options, schedules, transaction, defaultTy
                       remarks: transaction.remarks ?? ''
                   }
                 : {
+                      savedTransactionId: null,
                       transactionType: defaultType,
-                      categoryId: null,
-                      categoryDetailId: null,
+                      transactionCategoryId: null,
                       paymentMethodId: '',
                       transactionDate: today(),
                       amount: null as unknown as number,
@@ -101,8 +151,7 @@ const TransactionDialog = ({ visible, options, schedules, transaction, defaultTy
                 transactionDate: toApiDate(form.transactionDate),
                 description: form.description.trim(),
                 amount: form.amount,
-                categoryId: form.categoryId!,
-                categoryDetailId: form.categoryDetailId,
+                transactionCategoryId: form.transactionCategoryId!,
                 paymentMethodId: form.paymentMethodId,
                 scheduledPaymentId: form.scheduledPaymentId,
                 externalReference: form.externalReference || null,
@@ -127,6 +176,7 @@ const TransactionDialog = ({ visible, options, schedules, transaction, defaultTy
             visible={visible}
             header={transaction ? `Edit ${TYPE_LABEL[transaction.transactionType]}` : `Add ${TYPE_LABEL[defaultType]}`}
             fields={fields}
+            width="64rem"
             schema={schema}
             values={values}
             saving={saving}

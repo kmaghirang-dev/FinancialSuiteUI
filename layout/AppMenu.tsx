@@ -14,6 +14,9 @@ const model: AppMenuItem[] = [
             { label: 'Money In', icon: 'pi pi-fw pi-arrow-down-left', to: '/ledger/money-in' },
             { label: 'Money Out', icon: 'pi pi-fw pi-arrow-up-right', to: '/ledger/money-out' },
             { label: 'Recurring', icon: 'pi pi-fw pi-sync', to: '/ledger/recurring' },
+            { label: 'Installments', icon: 'pi pi-fw pi-calendar-plus', to: '/ledger/installments' },
+            { label: 'Saved Transactions', icon: 'pi pi-fw pi-bookmark', to: '/ledger/saved-transactions' },
+            { label: 'Categories', icon: 'pi pi-fw pi-sitemap', to: '/ledger/categories' },
             { label: 'Reports', icon: 'pi pi-fw pi-chart-bar', to: '/ledger/reports' }
         ]
     },

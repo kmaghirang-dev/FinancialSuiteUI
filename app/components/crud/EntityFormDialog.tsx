@@ -32,6 +32,7 @@ const EntityFormDialog = <TForm extends FieldValues>({ visible, header, fields, 
         reset,
         watch,
         setValue,
+        getValues,
         formState: { errors }
     } = useForm<TForm>({ resolver: zodResolver(schema), defaultValues: values as any });
 
@@ -86,6 +87,17 @@ const EntityFormDialog = <TForm extends FieldValues>({ visible, header, fields, 
         });
     }, [autoFillKey, fields, setValue]);
 
+    // A field with fillOnChange (e.g. "Saved transaction") fills other fields in one reset, and the dependency tracking
+    // is moved to the filled values first, so a filled category is not cleared as a "changed type" dependent.
+    const fill = (field: FormFieldConfig, value: any) => {
+        const current = { ...(getValues() as Record<string, any>), [field.name]: value };
+        const patch = field.fillOnChange?.(value, current);
+        if (!patch) return;
+        const merged = { ...current, ...patch };
+        previousDependencies.current = dependencyKeys(fields, merged);
+        reset(merged as any, { keepDefaultValues: true });
+    };
+
     const footer = (
         <div className="flex justify-content-between">
             <Button label="Cancel" icon="pi pi-times" severity="danger" onClick={onHide} disabled={saving} />
@@ -97,7 +109,7 @@ const EntityFormDialog = <TForm extends FieldValues>({ visible, header, fields, 
         <Dialog visible={visible} header={header} modal footer={footer} onHide={onHide} className="p-fluid" style={{ width: width ?? '40rem' }} breakpoints={width ? { '1280px': '95vw' } : { '640px': '95vw' }}>
             <form id={FORM_ID} onSubmit={handleSubmit(onSubmit)} className="formgrid grid pt-2">
                 {shownFields.map((field) => (
-                    <FormField key={field.name} config={field} control={control} errors={errors} values={current} />
+                    <FormField key={field.name} config={field} control={control} errors={errors} values={current} onFill={fill} />
                 ))}
             </form>
         </Dialog>

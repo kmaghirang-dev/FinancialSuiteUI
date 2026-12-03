@@ -1,6 +1,7 @@
 import { RefinementCtx } from 'zod';
 import { FormFieldConfig } from '@/app/components/crud/FormField';
-import { FrequencyUnit, LedgerOptions, ScheduledPayment, TransactionType, categoriesFor, paymentMethodsFor } from '@/app/services/ledger.service';
+import { TreeNode } from 'primereact/treenode';
+import { FrequencyUnit, LedgerCategoryOption, LedgerOptions, ScheduledPayment, TransactionType, categoriesFor, paymentMethodsFor } from '@/app/services/ledger.service';
 
 // Recurrence presets map onto the API's unit x interval (Quarterly = Month x 3, Semi-Annually = Month x 6).
 export type FrequencyPreset = 'Daily' | 'Weekly' | 'Monthly' | 'Quarterly' | 'SemiAnnually' | 'Annually' | 'Custom';
@@ -34,18 +35,53 @@ export const frequencyLabel = (schedule: Pick<ScheduledPayment, 'frequencyUnit' 
     return schedule.frequencyInterval === 1 ? `Every ${one}` : `Every ${schedule.frequencyInterval} ${many}`;
 };
 
-const subcategoriesOf = (options: LedgerOptions, type: TransactionType | null | undefined, categoryId: string | null | undefined) =>
-    categoriesFor(options, type).find((c) => c.categoryId === categoryId)?.subcategories ?? [];
+// ---------- Category tree ----------
 
-// Type and Category side by side, then Subcategory (only for a category that has subcategories) and Payment method.
-// Each list shows only what fits the selection above it, and is cleared when that selection changes.
-export const typeCategoryFields = (options: LedgerOptions, typeDisabled = false): FormFieldConfig[] => [
+// Every node of the active tree for the type, depth first.
+export const flattenCategories = (nodes: LedgerCategoryOption[]): LedgerCategoryOption[] => nodes.flatMap((node) => [node, ...flattenCategories(node.children)]);
+
+export const findCategory = (options: LedgerOptions, type: TransactionType | null | undefined, id: string | null | undefined) =>
+    id ? flattenCategories(categoriesFor(options, type)).find((node) => node.id === id) : undefined;
+
+// A transaction needs a category with no (active) subcategories.
+export const isSelectableCategory = (options: LedgerOptions, type: TransactionType | null | undefined, id: string | null | undefined) => {
+    const node = findCategory(options, type, id);
+    return !!node && node.children.length === 0;
+};
+
+// TreeSelect nodes. leavesOnly: parents only expand (for a transaction); otherwise any category can be picked (a filter).
+export const toTreeNodes = (nodes: LedgerCategoryOption[], leavesOnly = true): TreeNode[] =>
+    nodes.map((node) => ({
+        key: node.id,
+        label: node.name,
+        data: { path: node.path },
+        selectable: !leavesOnly || node.children.length === 0,
+        children: node.children.length ? toTreeNodes(node.children, leavesOnly) : undefined
+    }));
+
+// The record's own category stays shown when it is no longer offered (deactivated since): it is added at the top.
+export interface CurrentCategory {
+    id: string | null | undefined;
+    path: string | null | undefined;
+    type: TransactionType | null | undefined;
+}
+
+const categoryNodesFor = (options: LedgerOptions, type: TransactionType | null | undefined, current?: CurrentCategory) => {
+    const nodes = toTreeNodes(categoriesFor(options, type));
+    if (current?.id && current.type === type && !findCategory(options, type, current.id))
+        return [{ key: current.id, label: `${current.path} (inactive)`, data: { path: `${current.path} (inactive)` }, selectable: true }, ...nodes];
+    return nodes;
+};
+
+// Type, then Category (one tree: any depth, only a category without subcategories can be chosen) and Payment method.
+// Each list shows only what fits the type, and is cleared when the type changes.
+export const typeCategoryFields = (options: LedgerOptions, current?: CurrentCategory, typeDisabled = false): FormFieldConfig[] => [
     {
         name: 'transactionType',
         label: 'Type',
         type: 'select',
         required: true,
-        half: true,
+        span: 'third',
         disabled: typeDisabled,
         options: [
             { label: 'Money In', value: 'Income' },
@@ -53,48 +89,37 @@ export const typeCategoryFields = (options: LedgerOptions, typeDisabled = false)
         ]
     },
     {
-        name: 'categoryId',
+        name: 'transactionCategoryId',
         label: 'Category',
-        type: 'select',
+        type: 'treeselect',
         required: true,
-        half: true,
+        span: 'half',
         filter: true,
         placeholder: 'Select a category',
-        optionsFor: (v) => categoriesFor(options, v.transactionType).map((c) => ({ label: c.name, value: c.categoryId })),
+        treeOptionsFor: (v) => categoryNodesFor(options, v.transactionType, current),
         resetWhenChanged: ['transactionType']
-    },
-    {
-        name: 'categoryDetailId',
-        label: 'Subcategory',
-        type: 'select',
-        required: true,
-        half: true,
-        filter: true,
-        placeholder: 'Select a subcategory',
-        optionsFor: (v) => subcategoriesOf(options, v.transactionType, v.categoryId).map((s) => ({ label: s.name, value: s.id })),
-        hidden: (v) => subcategoriesOf(options, v.transactionType, v.categoryId).length === 0,
-        hiddenValue: null,
-        resetWhenChanged: ['transactionType', 'categoryId']
     },
     {
         name: 'paymentMethodId',
         label: 'Payment method',
         type: 'select',
         required: true,
-        half: true,
+        span: 'half',
         placeholder: 'Select a payment method',
         optionsFor: (v) => paymentMethodsFor(options, v.transactionType).map((m) => ({ label: m.name, value: m.id })),
         resetWhenChanged: ['transactionType']
     }
 ];
 
-// Zod refinement for the fields above: a subcategory is required only when the chosen category has subcategories.
+// Zod refinement for the category field: required, and a category with subcategories needs one of them chosen.
+// The record's own (now inactive) category is still accepted, as the API accepts it.
 export const refineCategory =
-    (options: LedgerOptions) =>
-    (form: { transactionType: TransactionType | null; categoryId: string | null; categoryDetailId: string | null }, ctx: RefinementCtx) => {
-        if (!form.categoryId) ctx.addIssue({ code: 'custom', path: ['categoryId'], message: 'Category is required' });
-        else if (subcategoriesOf(options, form.transactionType, form.categoryId).length > 0 && !form.categoryDetailId)
-            ctx.addIssue({ code: 'custom', path: ['categoryDetailId'], message: 'Subcategory is required' });
+    (options: LedgerOptions, current?: CurrentCategory) =>
+    (form: { transactionType: TransactionType | null; transactionCategoryId: string | null }, ctx: RefinementCtx) => {
+        const id = form.transactionCategoryId;
+        if (!id) ctx.addIssue({ code: 'custom', path: ['transactionCategoryId'], message: 'Category is required' });
+        else if (current?.id === id && !findCategory(options, form.transactionType, id)) return;
+        else if (!isSelectableCategory(options, form.transactionType, id)) ctx.addIssue({ code: 'custom', path: ['transactionCategoryId'], message: 'Select a subcategory' });
     };
 
 // "Nov 2026"

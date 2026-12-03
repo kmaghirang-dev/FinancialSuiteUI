@@ -6,15 +6,14 @@ import { FormFieldConfig } from '@/app/components/crud/FormField';
 import { parseApiDate, toApiDate, today } from '@/app/components/credit-card/format';
 import { FrequencyUnit, LedgerOptions, ScheduledPayment, TransactionType, scheduledPaymentService } from '@/app/services/ledger.service';
 import { useToast } from '@/layout/context/toastcontext';
-import { FREQUENCY_PRESETS, FREQUENCY_UNITS, presetOf, refineCategory, typeCategoryFields } from './ledgerFormat';
+import { CurrentCategory, FREQUENCY_PRESETS, FREQUENCY_UNITS, presetOf, refineCategory, typeCategoryFields } from './ledgerFormat';
 
 // Mirrors ScheduledPaymentFieldsValidator.
-const buildSchema = (options: LedgerOptions) =>
+const buildSchema = (options: LedgerOptions, current?: CurrentCategory) =>
     z
         .object({
             transactionType: z.enum(['Income', 'Expense'], { required_error: 'Type is required', invalid_type_error: 'Type is required' }),
-            categoryId: z.string().nullable(),
-            categoryDetailId: z.string().nullable(),
+            transactionCategoryId: z.string().nullable(),
             paymentMethodId: z.string({ invalid_type_error: 'Payment method is required', required_error: 'Payment method is required' }).min(1, 'Payment method is required'),
             name: z.string().trim().min(1, 'Name is required').max(200, 'Name must be at most 200 characters'),
             amount: z.number({ invalid_type_error: 'Amount is required' }).gt(0, 'Amount must be greater than 0').max(999_999_999_999.99, 'Amount is too large'),
@@ -26,7 +25,7 @@ const buildSchema = (options: LedgerOptions) =>
             remarks: z.string().max(1000, 'Remarks must be at most 1000 characters')
         })
         .superRefine((form, ctx) => {
-            refineCategory(options)(form, ctx);
+            refineCategory(options, current)(form, ctx);
             if (form.endDate && form.endDate < form.nextTransactionDate) ctx.addIssue({ code: 'custom', path: ['endDate'], message: 'End date must be on or after the next transaction date' });
         });
 type ScheduleForm = z.infer<ReturnType<typeof buildSchema>>;
@@ -46,29 +45,35 @@ interface Props {
 const ScheduledPaymentDialog = ({ visible, options, schedule, defaultType = 'Expense', onHide, onSaved }: Props) => {
     const { showSuccess, showError } = useToast();
     const [saving, setSaving] = useState(false);
-    const schema = useMemo(() => buildSchema(options), [options]);
-
-    const fields = useMemo<FormFieldConfig[]>(
-        () => [
-            ...typeCategoryFields(options),
-            { name: 'name', label: 'Name', type: 'text', required: true, maxLength: 200, half: true, placeholder: 'e.g. Netflix, Salary' },
-            { name: 'amount', label: 'Amount (₱)', type: 'decimal', required: true, min: 0, half: true },
-            { name: 'frequency', label: 'Frequency', type: 'select', required: true, half: true, options: FREQUENCY_PRESETS.map((p) => ({ label: p.label, value: p.value })) },
-            { name: 'nextTransactionDate', label: 'Next transaction date', type: 'date', required: true, half: true },
-            { name: 'customInterval', label: 'Every', type: 'integer', required: true, min: 1, max: 1000, half: true, hidden: (v) => v.frequency !== 'Custom', hiddenValue: 1 },
-            { name: 'customUnit', label: 'Unit', type: 'select', required: true, half: true, options: FREQUENCY_UNITS, hidden: (v) => v.frequency !== 'Custom', hiddenValue: 'Month' },
-            { name: 'endDate', label: 'End date (optional)', type: 'date', half: true },
-            { name: 'remarks', label: 'Remarks', type: 'textarea', maxLength: 1000, rows: 2 }
-        ],
-        [options]
+    const current = useMemo<CurrentCategory | undefined>(
+        () => (schedule ? { id: schedule.transactionCategoryId, path: schedule.categoryPath, type: schedule.transactionType } : undefined),
+        [schedule]
     );
+    const schema = useMemo(() => buildSchema(options, current), [options, current]);
+
+    // Rows: Type · Name · Amount / Category · Payment method / Frequency · Next date · End date / [Every · Unit] / Remarks.
+    const fields = useMemo<FormFieldConfig[]>(() => {
+        const [typeField, categoryField, paymentMethodField] = typeCategoryFields(options, current);
+        return [
+            typeField,
+            { name: 'name', label: 'Name', type: 'text', required: true, maxLength: 200, span: 'third', placeholder: 'e.g. Netflix, Salary' },
+            { name: 'amount', label: 'Amount (₱)', type: 'decimal', required: true, min: 0, span: 'third' },
+            categoryField,
+            paymentMethodField,
+            { name: 'frequency', label: 'Frequency', type: 'select', required: true, span: 'third', options: FREQUENCY_PRESETS.map((p) => ({ label: p.label, value: p.value })) },
+            { name: 'nextTransactionDate', label: 'Next transaction date', type: 'date', required: true, span: 'third' },
+            { name: 'endDate', label: 'End date (optional)', type: 'date', span: 'third' },
+            { name: 'customInterval', label: 'Every', type: 'integer', required: true, min: 1, max: 1000, span: 'half', hidden: (v) => v.frequency !== 'Custom', hiddenValue: 1 },
+            { name: 'customUnit', label: 'Unit', type: 'select', required: true, span: 'half', options: FREQUENCY_UNITS, hidden: (v) => v.frequency !== 'Custom', hiddenValue: 'Month' },
+            { name: 'remarks', label: 'Remarks', type: 'textarea', maxLength: 1000, rows: 2 }
+        ];
+    }, [options, current]);
 
     const values = useMemo<ScheduleForm>(() => {
         if (schedule)
             return {
                 transactionType: schedule.transactionType,
-                categoryId: schedule.categoryId,
-                categoryDetailId: schedule.categoryDetailId,
+                transactionCategoryId: schedule.transactionCategoryId,
                 paymentMethodId: schedule.paymentMethodId,
                 name: schedule.name,
                 amount: schedule.amount,
@@ -81,8 +86,7 @@ const ScheduledPaymentDialog = ({ visible, options, schedule, defaultType = 'Exp
             };
         return {
             transactionType: defaultType,
-            categoryId: null,
-            categoryDetailId: null,
+            transactionCategoryId: null,
             paymentMethodId: '',
             name: '',
             amount: null as unknown as number,
@@ -103,8 +107,7 @@ const ScheduledPaymentDialog = ({ visible, options, schedule, defaultType = 'Exp
                 transactionType: form.transactionType,
                 name: form.name.trim(),
                 amount: form.amount,
-                categoryId: form.categoryId!,
-                categoryDetailId: form.categoryDetailId,
+                transactionCategoryId: form.transactionCategoryId!,
                 paymentMethodId: form.paymentMethodId,
                 frequencyUnit: (preset?.unit ?? form.customUnit) as FrequencyUnit,
                 frequencyInterval: preset?.interval ?? form.customInterval,
@@ -126,7 +129,7 @@ const ScheduledPaymentDialog = ({ visible, options, schedule, defaultType = 'Exp
 
     if (!visible) return null;
 
-    return <EntityFormDialog visible={visible} header={schedule ? 'Edit recurring payment' : 'Add recurring payment'} fields={fields} schema={schema} values={values} saving={saving} onHide={onHide} onSubmit={save} />;
+    return <EntityFormDialog visible={visible} header={schedule ? 'Edit recurring payment' : 'Add recurring payment'} fields={fields} width="64rem" schema={schema} values={values} saving={saving} onHide={onHide} onSubmit={save} />;
 };
 
 export default ScheduledPaymentDialog;

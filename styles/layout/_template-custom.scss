@@ -814,6 +814,17 @@ body {
         background: #f3e8ff;
         color: #6d28d9;
     }
+
+    &.ledger-tag-installment {
+        white-space: nowrap;
+        background: #fef3c7;
+        color: #b45309;
+    }
+
+    &.ledger-tag-past {
+        background: var(--surface-200);
+        color: var(--text-color-secondary);
+    }
 }
 
 // Pie chart: ring + legend side by side, legend below on narrow screens.
